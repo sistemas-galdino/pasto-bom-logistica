@@ -44,6 +44,7 @@ import { log } from '../log.js';
 import { TransicaoError } from './erros.js';
 import {
   carregarCaminhao,
+  gravarNomeViagem,
   gravarPesosManuais,
   lerPesosDetalhados,
   lerPesosProdutos,
@@ -675,6 +676,8 @@ export interface CriarEntregaArgs {
   clientePediuData?: boolean;
   /** Viagem escolhida (0029): número, 'nova', ou ausente = a sugestão. */
   viagem?: EscolhaViagem;
+  /** Nome da viagem (0031); vazio apaga, ausente não mexe. */
+  viagemNome?: string;
   atorUserId?: string;
 }
 
@@ -703,6 +706,7 @@ export async function criarEntrega(args: CriarEntregaArgs): Promise<Entrega> {
     observacaoAgendamento,
     clientePediuData,
     viagem,
+    viagemNome,
     atorUserId,
   } = args;
 
@@ -875,6 +879,16 @@ export async function criarEntrega(args: CriarEntregaArgs): Promise<Entrega> {
     })
     .select('id')
     .single<{ id: string }>();
+  // 0031: o nome da viagem, quando veio. Depois do insert: viagem recusada
+  // não ganha nome.
+  if (viagemNome !== undefined && viagemNumero !== null) {
+    await gravarNomeViagem({
+      data: dataAgendada,
+      caminhaoId,
+      numero: viagemNumero,
+      nome: viagemNome,
+    });
+  }
 
   if (errIns || !criada) {
     throw new TransicaoError(
@@ -941,6 +955,8 @@ export interface ReagendarEntregaArgs {
   avisarCliente?: boolean;
   /** Viagem escolhida (0029); ausente = mantém a atual (mesmo dia/caminhão). */
   viagem?: EscolhaViagem;
+  /** Nome da viagem (0031); vazio apaga, ausente não mexe. */
+  viagemNome?: string;
   atorUserId?: string;
 }
 
@@ -983,6 +999,7 @@ export async function reagendarEntrega(
     motivoReagendamento,
     avisarCliente = false,
     viagem,
+    viagemNome,
     atorUserId,
   } = args;
 
@@ -1115,6 +1132,14 @@ export async function reagendarEntrega(
       'erro_banco',
       `Falha ao reagendar a entrega: ${error.message}`,
     );
+  }
+  if (viagemNome !== undefined && viagemNumero !== null) {
+    await gravarNomeViagem({
+      data: novaData,
+      caminhaoId: novoCaminhao,
+      numero: viagemNumero,
+      nome: viagemNome,
+    });
   }
 
   // A auditoria registra o ATO, não o antes/depois: `eventos_status` não tem

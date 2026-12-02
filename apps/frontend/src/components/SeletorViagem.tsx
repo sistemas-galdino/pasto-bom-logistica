@@ -23,6 +23,9 @@ export interface SeletorViagemProps {
   escolha: EscolhaViagem;
   onEscolher: (v: EscolhaViagem) => void;
   nomeCaminhao: string;
+  /** Nome da viagem escolhida (0031), editável aqui. */
+  nomeViagem: string;
+  onNomeViagem: (nome: string) => void;
 }
 
 const T = (kg: number) => `${emToneladas(kg)} t`;
@@ -35,6 +38,8 @@ export function SeletorViagem({
   escolha,
   onEscolher,
   nomeCaminhao,
+  nomeViagem,
+  onNomeViagem,
 }: SeletorViagemProps): React.ReactElement {
   const viagens = resumo?.viagens ?? [];
   const cap = resumo?.capacidadeKg ?? 0;
@@ -82,6 +87,7 @@ export function SeletorViagem({
               >
                 <span className="font-semibold">
                   {v.numero}ª viagem
+                  {v.nome && <span className="font-normal"> · {v.nome}</span>}
                   {escolha === null && avaliacao.sugestao === v.numero && (
                     <span className="ml-1.5 text-[11px] font-normal text-mata">
                       (sugerida)
@@ -126,6 +132,25 @@ export function SeletorViagem({
             </span>
           </button>
         </div>
+      )}
+
+      {/* Nome da viagem (0031): "1ª São Gonçalo", "2ª João Neri". Vale para
+          a viagem inteira — trocar aqui renomeia para todos os pedidos dela. */}
+      {!carregando && (
+        <label className="mt-2 block">
+          <span className="text-xs font-semibold text-tinta">
+            Nome da {selecionada}ª viagem{' '}
+            <span className="font-normal text-pedra">(opcional)</span>
+          </span>
+          <input
+            type="text"
+            value={nomeViagem}
+            maxLength={60}
+            placeholder="Ex.: São Gonçalo, João Neri"
+            onChange={(e) => onNomeViagem(e.target.value)}
+            className="mt-1 w-full rounded-lg border border-linha bg-creme-50 px-3 py-2 text-sm text-tinta outline-none transition focus:border-mata/40 focus:bg-papel"
+          />
+        </label>
       )}
 
       {!carregando && avaliacao.folgaKg !== null && avaliacao.folgaKg < 0 && (

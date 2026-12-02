@@ -147,6 +147,8 @@ export interface ViagensDoDia {
     /** Já saiu em rota: não recebe pedido novo. */
     saiu: boolean;
     periodos: PeriodoEntrega[];
+    /** Nome dado pela logística (0031), ex.: "São Gonçalo". */
+    nome: string | null;
   }[];
 }
 
@@ -158,6 +160,8 @@ export interface CargaDaEntrega {
   capacidadeKg: number;
   paradas: number;
   concluidas: number;
+  /** Nome da viagem (0031); null = sem nome. */
+  nome: string | null;
 }
 
 export interface Entrega {
@@ -410,6 +414,8 @@ export interface AgendaCarga {
   pesoKg: number;
   pesoPendente: boolean;
   entregas: number;
+  /** Nome da viagem (0031); null = sem nome. */
+  nome: string | null;
 }
 
 /** Ocupação de um caminhão dentro de um slot (data + período). */

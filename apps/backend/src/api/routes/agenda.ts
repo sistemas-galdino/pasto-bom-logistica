@@ -27,6 +27,8 @@ import type {
 import { lerReagendamentos, montarCargasDoDia } from '@pastobom/shared';
 import {
   agruparParadasPorDia,
+  chaveNomeViagem,
+  lerNomesViagens,
   paradasDaJanela,
   type ParadaDaJanela,
 } from '../../services/carga.js';
@@ -262,6 +264,7 @@ export async function agendaRoutes(app: FastifyInstance): Promise<void> {
         parciais,
         canceladas,
         paradas,
+        nomesViagens,
       ] = await Promise.all([
         lerFrota(),
         resolverNomesMotorista(linhas),
@@ -279,6 +282,7 @@ export async function agendaRoutes(app: FastifyInstance): Promise<void> {
         // Todas as paradas da janela (inclusive as já entregues), para montar
         // as cargas do dia — ver cargas.ts.
         paradasDaJanela({ de, ate }),
+        lerNomesViagens({ de, ate }),
       ]);
 
       const slots = montarSlots(
@@ -290,6 +294,7 @@ export async function agendaRoutes(app: FastifyInstance): Promise<void> {
         reservas,
         parciais,
         paradas,
+        nomesViagens,
       );
       const resposta: AgendaResposta = {
         slots,
@@ -674,6 +679,8 @@ function montarSlots(
   parciais: Set<string>,
   /** Todas as paradas da janela (vivas e concluídas) — base das cargas. */
   paradas: ParadaDaJanela[],
+  /** Nomes das viagens (0031), por "data|caminhão|número". */
+  nomesViagens: Map<string, string>,
 ): AgendaSlot[] {
   interface Acumulador {
     data: string;
@@ -857,6 +864,9 @@ function montarSlots(
           pesoKg: c.pesoKg,
           pesoPendente: c.pesoPendente,
           entregas: c.ids.filter((id) => periodoDe.get(id) === periodo).length,
+          nome:
+            nomesViagens.get(chaveNomeViagem(data, caminhaoId, c.numero)) ??
+            null,
         });
         slot.ocupacao.set(caminhaoId, uso);
       }

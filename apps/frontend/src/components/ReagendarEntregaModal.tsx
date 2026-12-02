@@ -48,6 +48,8 @@ export interface ReagendarBody {
   avisarCliente?: boolean;
   /** Viagem escolhida (0029). */
   viagem?: number | 'nova';
+  /** Nome da viagem (0031). */
+  viagemNome?: string;
 }
 
 interface Props {
@@ -170,6 +172,7 @@ export function ReagendarEntregaModal({
   const pesoDaEntrega = entrega.itens.some((i) => i.pesoUnitKg === null)
     ? null
     : entrega.itens.reduce((s, i) => s + i.qtd * (i.pesoUnitKg ?? 0), 0);
+  const [nomeViagem, setNomeViagem] = useState('');
   const viagem = avaliarViagem({
     resumo: viagensQuery.data,
     pesoKg: pesoDaEntrega,
@@ -205,12 +208,24 @@ export function ReagendarEntregaModal({
     motoristaId !== '' && motoristaId !== entrega.motoristaId;
   const mudouCaminhao = caminhaoId !== '' && caminhaoId !== entrega.caminhaoId;
   const mudouSlotDeTempo = mudouData || mudouPeriodo;
+  const nomeAtualDaViagem =
+    viagensQuery.data?.viagens.find((v) => v.numero === viagem.numero)?.nome ??
+    '';
+  useEffect(
+    () => setNomeViagem(nomeAtualDaViagem),
+    [viagem.numero, nomeAtualDaViagem],
+  );
+  const mudouNome = nomeViagem.trim() !== nomeAtualDaViagem;
   const mudouViagem =
     mesmoDiaECaminhao &&
     escolhaViagem !== null &&
     escolhaViagem !== entrega.viagemNumero;
   const algoMudou =
-    mudouSlotDeTempo || mudouMotorista || mudouCaminhao || mudouViagem;
+    mudouSlotDeTempo ||
+    mudouMotorista ||
+    mudouCaminhao ||
+    mudouViagem ||
+    mudouNome;
 
   // O backend exige os quatro para revalidar a capacidade do caminhão. Viagem
   // antiga sem período/motorista/caminhão preenchido só reagenda se a pessoa
@@ -254,6 +269,7 @@ export function ReagendarEntregaModal({
     // (aí o servidor precisa saber se é a sugestão, uma existente ou nova).
     if (mudouViagem || escolhaViagem !== null)
       body.viagem = viagem.envio ?? undefined;
+    if (mudouNome) body.viagemNome = nomeViagem.trim();
 
     onConfirmar(body);
   }
@@ -384,6 +400,8 @@ export function ReagendarEntregaModal({
                 escolha={escolhaViagem}
                 onEscolher={setEscolhaViagem}
                 nomeCaminhao={caminhaoDaViagem.nome}
+                nomeViagem={nomeViagem}
+                onNomeViagem={setNomeViagem}
               />
             </div>
           )}

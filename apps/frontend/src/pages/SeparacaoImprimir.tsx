@@ -433,6 +433,7 @@ function FolhaViagem({
         <dd className="font-semibold">
           {primeira.caminhaoNome || '—'}
           {primeira.carga ? ` · ${primeira.carga.numero}ª viagem` : ''}
+          {primeira.carga?.nome ? ` · ${primeira.carga.nome}` : ''}
         </dd>
         <dt className="font-bold uppercase">Motorista</dt>
         <dd>{motoristas}</dd>

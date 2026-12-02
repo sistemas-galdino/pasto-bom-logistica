@@ -541,6 +541,7 @@ export function RotaDoDia(): React.ReactElement {
                               ›
                             </span>
                             {g.carga.numero}ª carga
+                            {g.carga.nome ? ` · ${g.carga.nome}` : ''}
                             {g.data !== hojeISO() &&
                               ` · ${formatarData(g.data)}`}
                           </span>

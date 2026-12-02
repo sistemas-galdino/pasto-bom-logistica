@@ -336,7 +336,7 @@ export default function Separacao(): React.ReactElement {
       viagens.set(chave, {
         chave,
         ordem: `${cam === SEM_CAMINHAO ? '~' : cam}|${e.dataAgendada}|${String(n ?? 99).padStart(2, '0')}`,
-        titulo: `${cam}${n !== null ? ` · ${n}ª viagem` : ''}${
+        titulo: `${cam}${n !== null ? ` · ${n}ª viagem` : ''}${e.carga?.nome ? ` · ${e.carga.nome}` : ''}${
           selecao.tipo === 'atrasados'
             ? ` · ${formatarDataCurta(e.dataAgendada)}`
             : ''

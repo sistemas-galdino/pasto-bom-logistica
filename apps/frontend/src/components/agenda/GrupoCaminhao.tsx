@@ -144,11 +144,18 @@ export function BarraOcupacao({
     ocupacao.cargas.length > 0
       ? ocupacao.cargas.map((c) => ({
           chave: String(c.numero),
-          rotulo: rotuloCarga(c.numero),
+          rotulo: c.nome ? `${c.numero}ª · ${c.nome}` : rotuloCarga(c.numero),
           usadoKg: c.pesoKg,
           pendente: c.pesoPendente,
         }))
-      : [{ chave: 'total', rotulo: null, usadoKg: ocupacao.usadoKg, pendente: false }];
+      : [
+          {
+            chave: 'total',
+            rotulo: null,
+            usadoKg: ocupacao.usadoKg,
+            pendente: false,
+          },
+        ];
 
   return (
     <div>
@@ -157,8 +164,12 @@ export function BarraOcupacao({
           {ocupacao.caminhaoNome}
         </span>
         {ocupacao.cargas.length > 0 && (
-          <span className={`shrink-0 text-pedra ${compacto ? 'text-[10px]' : 'text-[11px]'}`}>
-            {ocupacao.cargas.length === 1 ? '1 viagem' : `${ocupacao.cargas.length} viagens`}
+          <span
+            className={`shrink-0 text-pedra ${compacto ? 'text-[10px]' : 'text-[11px]'}`}
+          >
+            {ocupacao.cargas.length === 1
+              ? '1 viagem'
+              : `${ocupacao.cargas.length} viagens`}
           </span>
         )}
       </div>
@@ -171,8 +182,12 @@ export function BarraOcupacao({
           const pct = Math.min(100, cap.percentual ?? 0);
           return (
             <div key={l.chave}>
-              <div className={`flex items-baseline justify-between gap-2 ${compacto ? 'text-[10px]' : 'text-[11px]'}`}>
-                <span className="truncate font-semibold text-mata-escuro">{l.rotulo ?? ''}</span>
+              <div
+                className={`flex items-baseline justify-between gap-2 ${compacto ? 'text-[10px]' : 'text-[11px]'}`}
+              >
+                <span className="truncate font-semibold text-mata-escuro">
+                  {l.rotulo ?? ''}
+                </span>
                 <span
                   className={`shrink-0 font-semibold ${
                     cap.nivel === 'excedido'
@@ -189,15 +204,21 @@ export function BarraOcupacao({
                         : undefined
                   }
                 >
-                  {emToneladas(l.usadoKg)} / {emToneladas(ocupacao.capacidadeKg)} t
+                  {emToneladas(l.usadoKg)} /{' '}
+                  {emToneladas(ocupacao.capacidadeKg)} t
                   {l.pendente && ' · peso pendente'}
-                  {cap.nivel === 'excedido' && ` · passou ${emToneladas(cap.excedenteKg)} t`}
+                  {cap.nivel === 'excedido' &&
+                    ` · passou ${emToneladas(cap.excedenteKg)} t`}
                 </span>
               </div>
               <div className="mt-0.5 h-1.5 w-full overflow-hidden rounded-full bg-creme-100">
                 <div
                   className={`h-full rounded-full transition-all ${
-                    cap.nivel === 'excedido' ? 'bg-terra' : cap.nivel === 'cheio' ? 'bg-trigo' : 'bg-folha'
+                    cap.nivel === 'excedido'
+                      ? 'bg-terra'
+                      : cap.nivel === 'cheio'
+                        ? 'bg-trigo'
+                        : 'bg-folha'
                   }`}
                   style={{ width: `${pct}%` }}
                 />
@@ -209,7 +230,9 @@ export function BarraOcupacao({
       {!compacto && ocupacao.motoristaNome && (
         <p className="mt-1 text-[11px] text-tinta-suave">
           {ocupacao.motoristaNome} ·{' '}
-          {ocupacao.entregas === 1 ? '1 entrega' : `${ocupacao.entregas} entregas`}
+          {ocupacao.entregas === 1
+            ? '1 entrega'
+            : `${ocupacao.entregas} entregas`}
         </p>
       )}
     </div>

@@ -88,6 +88,7 @@ interface Props {
     observacaoAgendamento?: string;
     clientePediuData?: boolean;
     viagem?: number | 'nova';
+    viagemNome?: string;
   }) => void;
 }
 
@@ -176,7 +177,12 @@ export function AgendarEntregaModal({
   const [observacao, setObservacao] = useState('');
   // Tempo de atendimento (0028): a espera escolhida pelo cliente não conta
   // como demora nossa.
-  const [clientePediuData, setClientePediuData] = useState(false);
+  // Quem escolheu a data (OTIF, 0028). Começa SEM resposta de propósito
+  // (Natália, 02/12/2026: "coloque aviso para lembrar sempre de marcar ou
+  // não"): o agendamento só sai depois de responder.
+  const [clientePediuData, setClientePediuData] = useState<boolean | null>(
+    null,
+  );
   /** Produtos cujo peso já foi conferido nesta tela (o checkbox da soja). */
   const [confirmados, setConfirmados] = useState<Set<string>>(new Set());
 
@@ -379,6 +385,8 @@ export function AgendarEntregaModal({
   const [escolhaViagem, setEscolhaViagem] = useState<EscolhaViagem>(null);
   // Trocou dia ou caminhão: as viagens são outras, volta para a sugestão.
   useEffect(() => setEscolhaViagem(null), [data, caminhaoId]);
+  // Nome da viagem (0031): começa com o nome que ela já tem.
+  const [nomeViagem, setNomeViagem] = useState('');
   const viagens = useMemo(
     () =>
       avaliarViagem({
@@ -402,6 +410,13 @@ export function AgendarEntregaModal({
       limitesQuery.data,
       data,
     ],
+  );
+  const nomeAtualDaViagem =
+    viagensQuery.data?.viagens.find((v) => v.numero === viagens.numero)?.nome ??
+    '';
+  useEffect(
+    () => setNomeViagem(nomeAtualDaViagem),
+    [viagens.numero, nomeAtualDaViagem],
   );
 
   // A barra agora é da CARGA em que o pedido cai, não do caminhão no turno.
@@ -444,6 +459,7 @@ export function AgendarEntregaModal({
     faltaCampo ||
     errosQtd.length > 0 ||
     !situacaoPeso.podeAgendar ||
+    clientePediuData === null ||
     // O teto de entregas é contagem, não estimativa: se já sabemos que não
     // cabe, não faz sentido deixar clicar para colher o 422.
     //
@@ -500,8 +516,10 @@ export function AgendarEntregaModal({
       quantidades: quantidadesEnviadas,
       pesos: Object.keys(pesosEnviados).length > 0 ? pesosEnviados : undefined,
       observacaoAgendamento: observacao.trim() || undefined,
-      clientePediuData: clientePediuData || undefined,
+      clientePediuData: clientePediuData === true || undefined,
       viagem: viagens.envio ?? undefined,
+      viagemNome:
+        nomeViagem.trim() !== nomeAtualDaViagem ? nomeViagem.trim() : undefined,
     });
   }
 
@@ -817,6 +835,8 @@ export function AgendarEntregaModal({
             escolha={escolhaViagem}
             onEscolher={setEscolhaViagem}
             nomeCaminhao={caminhaoEscolhido.nome}
+            nomeViagem={nomeViagem}
+            onNomeViagem={setNomeViagem}
           />
         )}
 
@@ -875,22 +895,63 @@ export function AgendarEntregaModal({
           </span>
         </label>
 
-        <label className="mt-3 flex items-start gap-2.5 rounded-lg border border-linha bg-creme-50 px-3 py-2.5">
-          <input
-            type="checkbox"
-            checked={clientePediuData}
-            disabled={enviando}
-            onChange={(e) => setClientePediuData(e.target.checked)}
-            className="mt-0.5 h-4 w-4 accent-mata"
-          />
-          <span className="text-sm text-tinta">
-            O cliente pediu para receber nesta data
-            <span className="mt-0.5 block text-[11px] text-pedra">
-              Entrega futura, safra, espaço no armazém… A espera até esta data
-              não conta como demora nossa no tempo de atendimento.
-            </span>
-          </span>
-        </label>
+        <div
+          className={`mt-3 rounded-lg border px-3 py-2.5 ${
+            clientePediuData === null
+              ? 'border-trigo/60 bg-trigo-claro'
+              : 'border-linha bg-creme-50'
+          }`}
+        >
+          <p className="text-sm font-semibold text-tinta">
+            Quem escolheu esta data?{' '}
+            <span className="font-normal text-pedra">(obrigatório)</span>
+          </p>
+          {clientePediuData === null && (
+            <p className="mt-0.5 text-xs font-semibold text-trigo-escuro">
+              Lembre de responder: conta no tempo de atendimento do Dashboard.
+            </p>
+          )}
+          <div
+            role="radiogroup"
+            className="mt-2 flex flex-col gap-2 sm:flex-row"
+          >
+            <button
+              type="button"
+              role="radio"
+              aria-checked={clientePediuData === false}
+              disabled={enviando}
+              onClick={() => setClientePediuData(false)}
+              className={`flex-1 rounded-lg border px-3 py-2 text-left text-sm transition ${
+                clientePediuData === false
+                  ? 'border-mata bg-folha-claro text-mata-escuro ring-1 ring-mata/40'
+                  : 'border-linha bg-papel text-tinta hover:border-mata/40'
+              }`}
+            >
+              <span className="font-semibold">Nós (logística)</span>
+              <span className="mt-0.5 block text-[11px] text-pedra">
+                A data foi definida pela Pasto Bom.
+              </span>
+            </button>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={clientePediuData === true}
+              disabled={enviando}
+              onClick={() => setClientePediuData(true)}
+              className={`flex-1 rounded-lg border px-3 py-2 text-left text-sm transition ${
+                clientePediuData === true
+                  ? 'border-mata bg-folha-claro text-mata-escuro ring-1 ring-mata/40'
+                  : 'border-linha bg-papel text-tinta hover:border-mata/40'
+              }`}
+            >
+              <span className="font-semibold">O cliente pediu</span>
+              <span className="mt-0.5 block text-[11px] text-pedra">
+                Entrega futura, safra, espaço no armazém… A espera não conta
+                como demora nossa.
+              </span>
+            </button>
+          </div>
+        </div>
 
         {/* Avisos */}
         {errosQtd.length > 0 && (

@@ -839,10 +839,11 @@ export async function viagensDoCaminhaoNoDia(
   caminhaoId: string,
   ignorar?: string,
 ): Promise<ViagensDoDia> {
-  const [caminhao, paradas, limites] = await Promise.all([
+  const [caminhao, paradas, limites, nomes] = await Promise.all([
     carregarCaminhao(caminhaoId),
     paradasDoCaminhaoNoDia(data, caminhaoId, ignorar),
     lerLimitesDoCaminhao(caminhaoId),
+    lerNomesViagens({ de: data, ate: data, caminhaoId }),
   ]);
   const cargas = montarCargasDoDia(paradas, caminhao.capacidadeKg);
   return {
@@ -855,8 +856,84 @@ export async function viagensDoCaminhaoNoDia(
       pedidos: c.ids.length,
       saiu: c.saiu,
       periodos: c.periodos,
+      nome: nomes.get(chaveNomeViagem(data, caminhaoId, c.numero)) ?? null,
     })),
   };
+}
+
+/** Chave do nome da viagem: "data|caminhão|número". */
+export function chaveNomeViagem(
+  data: string,
+  caminhaoId: string,
+  numero: number,
+): string {
+  return `${data}|${caminhaoId}|${numero}`;
+}
+
+/**
+ * Nomes das viagens numa janela (0031). Falha degrada para "sem nome": o nome
+ * é rótulo, não pode derrubar a agenda nem o agendamento.
+ */
+export async function lerNomesViagens(args: {
+  de: string;
+  ate: string;
+  caminhaoId?: string;
+}): Promise<Map<string, string>> {
+  let consulta = supabase
+    .from('viagens_nome')
+    .select('data_agendada, caminhao_id, numero, nome')
+    .gte('data_agendada', args.de)
+    .lte('data_agendada', args.ate);
+  if (args.caminhaoId) consulta = consulta.eq('caminhao_id', args.caminhaoId);
+  const { data, error } = await consulta;
+  const mapa = new Map<string, string>();
+  if (error) {
+    log.warn(`[carga] Falha ao ler os nomes das viagens: ${error.message}`);
+    return mapa;
+  }
+  for (const r of data ?? []) {
+    mapa.set(
+      chaveNomeViagem(
+        String(r.data_agendada),
+        String(r.caminhao_id),
+        Number(r.numero),
+      ),
+      String(r.nome),
+    );
+  }
+  return mapa;
+}
+
+/** Grava (ou apaga, com nome vazio) o nome de uma viagem (0031). */
+export async function gravarNomeViagem(args: {
+  data: string;
+  caminhaoId: string;
+  numero: number;
+  nome: string;
+}): Promise<void> {
+  const nome = args.nome.trim().slice(0, 60);
+  const alvo = supabase.from('viagens_nome');
+  const { error } =
+    nome === ''
+      ? await alvo
+          .delete()
+          .eq('data_agendada', args.data)
+          .eq('caminhao_id', args.caminhaoId)
+          .eq('numero', args.numero)
+      : await alvo.upsert({
+          data_agendada: args.data,
+          caminhao_id: args.caminhaoId,
+          numero: args.numero,
+          nome,
+          atualizado_em: new Date().toISOString(),
+        });
+  if (error) {
+    throw new TransicaoError(
+      500,
+      'erro_banco',
+      `Falha ao gravar o nome da viagem: ${error.message}`,
+    );
+  }
 }
 
 /** Agrupa paradas por "data|caminhão". */
@@ -892,12 +969,16 @@ export async function cargasDasEntregas(
   );
   if (comCaminhao.length === 0) return resultado;
   const datas = comCaminhao.map((e) => e.dataAgendada).sort();
-  const [paradas, frota] = await Promise.all([
+  const [paradas, frota, nomes] = await Promise.all([
     paradasDaJanela({
       de: datas[0] as string,
       ate: datas[datas.length - 1] as string,
     }),
     supabase.from('caminhoes').select('id, capacidade_kg'),
+    lerNomesViagens({
+      de: datas[0] as string,
+      ate: datas[datas.length - 1] as string,
+    }),
   ]);
   if (frota.error) {
     throw new TransicaoError(
@@ -917,7 +998,7 @@ export async function cargasDasEntregas(
   );
   for (const [chave, lista] of agruparParadasPorDia(paradas)) {
     if (!pedidas.has(chave)) continue;
-    const caminhaoId = chave.split('|')[1] as string;
+    const [data, caminhaoId] = chave.split('|') as [string, string];
     const capacidadeKg = capacidade.get(caminhaoId) ?? 0;
     for (const c of montarCargasDoDia(lista, capacidadeKg)) {
       for (const id of c.ids) {
@@ -927,6 +1008,7 @@ export async function cargasDasEntregas(
           capacidadeKg,
           paradas: c.ids.length,
           concluidas: c.concluidas,
+          nome: nomes.get(chaveNomeViagem(data, caminhaoId, c.numero)) ?? null,
         });
       }
     }

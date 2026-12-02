@@ -93,6 +93,8 @@ const criarSchema = z.object({
   clientePediuData: z.boolean().optional(),
   /** Viagem escolhida (0029): número, 'nova', ou ausente = a sugestão. */
   viagem: viagemSchema.optional(),
+  /** Nome da viagem (0031). */
+  viagemNome: z.string().trim().max(60).optional(),
 });
 
 /**
@@ -118,6 +120,8 @@ const reagendarSchema = z
     avisarCliente: z.boolean().optional(),
     /** Viagem escolhida (0029). */
     viagem: viagemSchema.optional(),
+    /** Nome da viagem (0031). */
+    viagemNome: z.string().trim().max(60).optional(),
   })
   .refine(
     (o) =>
@@ -125,7 +129,8 @@ const reagendarSchema = z
       o.periodo !== undefined ||
       o.motoristaId !== undefined ||
       o.caminhaoId !== undefined ||
-      o.viagem !== undefined,
+      o.viagem !== undefined ||
+      o.viagemNome !== undefined,
     { message: 'Informe ao menos um campo a alterar.' },
   );
 

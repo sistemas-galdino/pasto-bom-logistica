@@ -167,6 +167,8 @@ export interface CriarEntregaBody {
   clientePediuData?: boolean;
   /** Viagem escolhida (0029): número ou "nova"; ausente = a sugestão. */
   viagem?: number | 'nova';
+  /** Nome da viagem (0031); vazio apaga. */
+  viagemNome?: string;
 }
 
 /**
@@ -185,6 +187,8 @@ export interface ReagendarEntregaBody {
   avisarCliente?: boolean;
   /** Viagem escolhida (0029). */
   viagem?: number | 'nova';
+  /** Nome da viagem (0031); vazio apaga. */
+  viagemNome?: string;
 }
 
 /** Filtros server-side da lista de PEDIDOS (todos opcionais). */
