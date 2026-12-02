@@ -657,6 +657,8 @@ export default function Separacao(): React.ReactElement {
                             <div className="min-w-0 flex-1">
                               <p className="font-display text-base font-semibold text-mata-escuro">
                                 Reserva de caminhão · {rv.servico}
+                                {rv.viagemNumero != null &&
+                                  ` · ${rv.viagemNumero}ª viagem`}
                               </p>
                               <p className="text-sm text-tinta-suave">
                                 {[

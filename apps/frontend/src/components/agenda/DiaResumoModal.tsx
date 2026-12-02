@@ -8,8 +8,20 @@
 
 import React, { useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { CalendarClock, CheckCircle2, MapPin, Truck, User, X } from 'lucide-react';
-import type { AgendaEntrega, AgendaReserva, AgendaResposta, PeriodoEntrega } from '@pastobom/shared';
+import {
+  CalendarClock,
+  CheckCircle2,
+  MapPin,
+  Truck,
+  User,
+  X,
+} from 'lucide-react';
+import type {
+  AgendaEntrega,
+  AgendaReserva,
+  AgendaResposta,
+  PeriodoEntrega,
+} from '@pastobom/shared';
 import { api } from '../../lib/api';
 import { formatarData } from '../../lib/format';
 import { STATUS_ENTREGA_META } from '../status';
@@ -47,7 +59,9 @@ function LinhaViagem({
       type="button"
       onClick={() => onAbrir(e.entregaId)}
       className={`block w-full rounded-xl border p-3 text-left transition hover:-translate-y-0.5 hover:shadow-flutua focus:outline-none focus-visible:ring-2 focus-visible:ring-folha ${
-        e.reagendada ? 'border-laranja/60 bg-laranja-claro' : 'border-linha bg-papel'
+        e.reagendada
+          ? 'border-laranja/60 bg-laranja-claro'
+          : 'border-linha bg-papel'
       }`}
     >
       <div className="flex items-start justify-between gap-2">
@@ -83,7 +97,8 @@ function LinhaViagem({
         {e.reagendada && (
           <span className="flex items-center gap-1 font-semibold text-laranja-escuro">
             <CalendarClock className="h-3.5 w-3.5" aria-hidden="true" />
-            Reagendada{e.motivoReagendamento ? ` — ${e.motivoReagendamento}` : ''}
+            Reagendada
+            {e.motivoReagendamento ? ` — ${e.motivoReagendamento}` : ''}
           </span>
         )}
       </div>
@@ -97,7 +112,10 @@ function LinhaReserva({ r }: { r: AgendaReserva }): React.ReactElement {
       <p className="flex items-center gap-1.5 font-semibold text-mata-escuro">
         <Truck className="h-3.5 w-3.5" aria-hidden="true" />
         Reserva de caminhão: {r.servico}
-        {r.concluidaEm && <span className="font-normal text-mata"> · concluída</span>}
+        {r.viagemNumero != null && ` · ${r.viagemNumero}ª viagem`}
+        {r.concluidaEm && (
+          <span className="font-normal text-mata"> · concluída</span>
+        )}
       </p>
       <p className="mt-0.5">
         {r.caminhaoNome || '—'} · {r.motoristaNome || 'Sem motorista'}
@@ -133,7 +151,10 @@ export function DiaResumoModal({
   const carregando = agendadas.isLoading || entregues.isLoading;
   const erro = agendadas.isError || entregues.isError;
 
-  const canceladas = (agendadas.data?.canceladas ?? []).reduce((s, c) => s + c.total, 0);
+  const canceladas = (agendadas.data?.canceladas ?? []).reduce(
+    (s, c) => s + c.total,
+    0,
+  );
   let totalViagens = 0;
   let totalEntregues = 0;
 
@@ -168,7 +189,9 @@ export function DiaResumoModal({
             {!carregando && !erro && (
               <p className="mt-0.5 text-sm text-tinta-suave">
                 {totalViagens === 1 ? '1 viagem' : `${totalViagens} viagens`} ·{' '}
-                {totalEntregues === 1 ? '1 entregue' : `${totalEntregues} entregues`}
+                {totalEntregues === 1
+                  ? '1 entregue'
+                  : `${totalEntregues} entregues`}
                 {canceladas > 0 &&
                   ` · ${canceladas === 1 ? '1 cancelada' : `${canceladas} canceladas`}`}
               </p>
@@ -188,24 +211,38 @@ export function DiaResumoModal({
           {carregando ? (
             <p className="text-sm text-tinta-suave">Carregando o dia…</p>
           ) : erro ? (
-            <p className="text-sm text-terra-escuro">Não foi possível carregar este dia.</p>
-          ) : totalViagens === 0 && canceladas === 0 && blocos.every((b) => b.reservas.length === 0) ? (
-            <p className="text-sm text-tinta-suave">Nenhuma viagem neste dia.</p>
+            <p className="text-sm text-terra-escuro">
+              Não foi possível carregar este dia.
+            </p>
+          ) : totalViagens === 0 &&
+            canceladas === 0 &&
+            blocos.every((b) => b.reservas.length === 0) ? (
+            <p className="text-sm text-tinta-suave">
+              Nenhuma viagem neste dia.
+            </p>
           ) : (
             blocos.map((b) =>
-              b.viagens.length === 0 && b.reservas.length === 0 && b.cancelPeriodo === 0 ? null : (
+              b.viagens.length === 0 &&
+              b.reservas.length === 0 &&
+              b.cancelPeriodo === 0 ? null : (
                 <section key={b.chave}>
                   <h3 className="mb-2 flex items-baseline justify-between text-xs font-bold uppercase tracking-wide text-tinta-suave">
                     <span>{b.rotulo}</span>
                     <span className="font-semibold normal-case tracking-normal">
-                      {b.viagens.length === 1 ? '1 viagem' : `${b.viagens.length} viagens`}
+                      {b.viagens.length === 1
+                        ? '1 viagem'
+                        : `${b.viagens.length} viagens`}
                       {b.cancelPeriodo > 0 &&
                         ` · ${b.cancelPeriodo === 1 ? '1 cancelada' : `${b.cancelPeriodo} canceladas`}`}
                     </span>
                   </h3>
                   <div className="space-y-2">
                     {b.viagens.map((e) => (
-                      <LinhaViagem key={e.entregaId} e={e} onAbrir={onAbrirEntrega} />
+                      <LinhaViagem
+                        key={e.entregaId}
+                        e={e}
+                        onAbrir={onAbrirEntrega}
+                      />
                     ))}
                     {b.reservas.map((r) => (
                       <LinhaReserva key={r.reservaId} r={r} />

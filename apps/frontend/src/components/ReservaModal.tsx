@@ -148,6 +148,29 @@ export function ReservaModal({
       : String(reserva.pesoPrevistoKg),
   );
   const [bloqueia, setBloqueia] = useState(reserva?.bloqueiaCaminhao ?? true);
+  // 0030: vincular a reserva a uma viagem do caminhão no dia. '' = solta.
+  const [viagem, setViagem] = useState<string>(
+    reserva?.viagemNumero != null ? String(reserva.viagemNumero) : '',
+  );
+  const viagensQuery = useQuery({
+    queryKey: ['viagens', data, caminhaoId],
+    queryFn: ({ signal }) =>
+      api.listarViagens(data, caminhaoId, undefined, signal),
+    enabled: data !== '' && caminhaoId !== '',
+  });
+  const viagensDoDia = viagensQuery.data?.viagens ?? [];
+  // A viagem escolhida sumiu (mudou dia ou caminhão): volta a "sem viagem".
+  useEffect(() => {
+    if (
+      viagem !== '' &&
+      viagensQuery.data &&
+      !viagensDoDia.some((v) => String(v.numero) === viagem)
+    ) {
+      setViagem('');
+    }
+  }, [viagensQuery.data]); // eslint-disable-line react-hooks/exhaustive-deps
+  const viagemNumero = viagem === '' ? null : Number(viagem);
+  const bloqueiaEfetivo = viagemNumero !== null ? false : bloqueia;
 
   // --- busca de fornecedor --------------------------------------------------
 
@@ -250,7 +273,8 @@ export function ReservaModal({
       caminhaoId !== reserva.caminhaoId ||
       (motoristaId || null) !== reserva.motoristaId ||
       pesoKg !== reserva.pesoPrevistoKg ||
-      bloqueia !== reserva.bloqueiaCaminhao
+      bloqueiaEfetivo !== reserva.bloqueiaCaminhao ||
+      viagemNumero !== reserva.viagemNumero
     );
   }, [
     editando,
@@ -264,7 +288,8 @@ export function ReservaModal({
     caminhaoId,
     motoristaId,
     pesoKg,
-    bloqueia,
+    bloqueiaEfetivo,
+    viagemNumero,
   ]);
 
   const bloqueado = enviando || faltaCampo || pesoInvalido || !mudou;
@@ -285,7 +310,8 @@ export function ReservaModal({
         cidade: cidadeFinal,
         produtos: produtosLimpos === '' ? null : produtosLimpos,
         pesoPrevistoKg: pesoKg,
-        bloqueiaCaminhao: bloqueia,
+        bloqueiaCaminhao: bloqueiaEfetivo,
+        viagemNumero,
       };
       onConfirmar(body);
       return;
@@ -308,7 +334,9 @@ export function ReservaModal({
     const motoristaFinal = motoristaId === '' ? null : motoristaId;
     if (motoristaFinal !== atual.motoristaId) body.motoristaId = motoristaFinal;
     if (pesoKg !== atual.pesoPrevistoKg) body.pesoPrevistoKg = pesoKg;
-    if (bloqueia !== atual.bloqueiaCaminhao) body.bloqueiaCaminhao = bloqueia;
+    if (bloqueiaEfetivo !== atual.bloqueiaCaminhao)
+      body.bloqueiaCaminhao = bloqueiaEfetivo;
+    if (viagemNumero !== atual.viagemNumero) body.viagemNumero = viagemNumero;
 
     onConfirmar(body);
   }
@@ -335,8 +363,8 @@ export function ReservaModal({
           {editando ? 'Editar reserva' : 'Reservar caminhão'}
         </h2>
         <p className="mt-0.5 text-sm text-tinta-suave">
-          Para o caminhão ocupado por algo que não é entrega a cliente — oficina,
-          buscar mercadoria, outro serviço.
+          Para o caminhão ocupado por algo que não é entrega a cliente —
+          oficina, buscar mercadoria, outro serviço.
         </p>
 
         <label className="mt-4 block">
@@ -417,7 +445,9 @@ export function ReservaModal({
                 // olhar para onde o foco foi resolve os dois casos (clique e
                 // Tab para dentro da lista).
                 onBlur={(e) => {
-                  if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                  if (
+                    !e.currentTarget.contains(e.relatedTarget as Node | null)
+                  ) {
                     setListaAberta(false);
                   }
                 }}
@@ -547,7 +577,8 @@ export function ReservaModal({
 
         <label className="mt-4 block sm:w-1/2">
           <span className="text-sm font-semibold text-tinta">
-            Peso previsto <span className="font-normal text-pedra">(opcional)</span>
+            Peso previsto{' '}
+            <span className="font-normal text-pedra">(opcional)</span>
           </span>
           <div className="mt-1 flex items-center gap-2">
             <input
@@ -572,14 +603,47 @@ export function ReservaModal({
           </span>
         </label>
 
+        {/* 0030: vincular a uma viagem do caminhão no dia (opcional). */}
+        {caminhaoId !== '' && data !== '' && (
+          <label className="mt-4 block">
+            <span className="text-sm font-semibold text-tinta">
+              Viagem <span className="font-normal text-pedra">(opcional)</span>
+            </span>
+            <select
+              value={viagem}
+              disabled={enviando || viagensQuery.isLoading}
+              onChange={(e) => setViagem(e.target.value)}
+              className={`mt-1 ${campoCls}`}
+            >
+              <option value="">Sem viagem — reserva solta</option>
+              {viagensDoDia.map((v) => (
+                <option key={v.numero} value={String(v.numero)}>
+                  {v.numero}ª viagem · {formatarT(v.pesoKg)} ·{' '}
+                  {v.pedidos === 1 ? '1 pedido' : `${v.pedidos} pedidos`}
+                  {v.saiu ? ' · já saiu' : ''}
+                </option>
+              ))}
+            </select>
+            <span className="mt-1 block text-[11px] text-pedra">
+              {viagensQuery.isLoading
+                ? 'Carregando as viagens do caminhão…'
+                : viagensDoDia.length === 0
+                  ? 'Este caminhão ainda não tem viagem neste dia.'
+                  : viagemNumero !== null
+                    ? 'A reserva faz parte desta viagem (ex.: buscar mercadoria na volta) e não bloqueia o caminhão.'
+                    : 'Escolha uma viagem para a reserva fazer parte dela.'}
+            </span>
+          </label>
+        )}
+
         {/* MARCADA por padrão: "reservar o caminhão" é o pedido do Johnny.
             Desmarcar é o caso da coleta de adubo, que divide o período com
             entregas de cliente. */}
         <label className="mt-4 flex items-start gap-2 rounded-lg border border-linha bg-creme-50 px-3 py-2">
           <input
             type="checkbox"
-            checked={bloqueia}
-            disabled={enviando}
+            checked={bloqueiaEfetivo}
+            disabled={enviando || viagemNumero !== null}
             onChange={(e) => setBloqueia(e.target.checked)}
             className="mt-0.5 h-4 w-4 shrink-0 rounded border-linha text-mata focus:ring-mata/30 disabled:opacity-50"
           />
@@ -588,9 +652,11 @@ export function ReservaModal({
               Caminhão indisponível neste período
             </span>
             <span className="mt-0.5 block text-[11px] text-tinta-suave">
-              {bloqueia
-                ? 'Nenhuma entrega de cliente entra neste caminhão neste dia e período.'
-                : 'O caminhão continua aceitando entrega de cliente — é o caso de ir buscar mercadoria e ainda entregar no mesmo turno.'}
+              {viagemNumero !== null
+                ? 'Vinculada a uma viagem, a reserva não bloqueia o caminhão.'
+                : bloqueia
+                  ? 'Nenhuma entrega de cliente entra neste caminhão neste dia e período.'
+                  : 'O caminhão continua aceitando entrega de cliente — é o caso de ir buscar mercadoria e ainda entregar no mesmo turno.'}
             </span>
           </span>
         </label>

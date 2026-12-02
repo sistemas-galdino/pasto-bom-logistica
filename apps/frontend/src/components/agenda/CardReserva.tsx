@@ -41,7 +41,9 @@ export function CardReserva({
       <div className="flex items-start justify-between gap-2">
         <h4
           className={`flex min-w-0 items-center gap-1.5 font-display font-semibold leading-tight text-tinta ${
-            compacto ? 'text-xs lg:text-[11px]' : 'text-[0.9375rem] lg:text-[13px]'
+            compacto
+              ? 'text-xs lg:text-[11px]'
+              : 'text-[0.9375rem] lg:text-[13px]'
           }`}
         >
           {reserva.bloqueiaCaminhao && (
@@ -50,7 +52,11 @@ export function CardReserva({
               aria-label="Caminhão indisponível neste período"
             />
           )}
-          <span className="truncate">{reserva.servico}</span>
+          <span className="truncate">
+            {reserva.servico}
+            {reserva.viagemNumero != null &&
+              ` · ${reserva.viagemNumero}ª viagem`}
+          </span>
         </h4>
         <span className="shrink-0 rounded-md border border-dashed border-pedra px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-tinta-suave">
           Reserva

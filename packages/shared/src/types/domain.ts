@@ -458,6 +458,8 @@ export interface AgendaReserva {
   bloqueiaCaminhao: boolean;
   /** Quando o serviço foi dado como feito (0026); null = não concluída. */
   concluidaEm: string | null;
+  /** Viagem à qual a reserva pertence (0030); null = solta. */
+  viagemNumero: number | null;
 }
 
 /** Um slot da agenda: um período (manhã ou tarde) de um dia. */
@@ -646,6 +648,8 @@ export interface Reserva {
   /** true = nenhuma entrega de cliente entra neste caminhão/slot. */
   bloqueiaCaminhao: boolean;
   observacoes: string | null;
+  /** Viagem do caminhão no dia à qual a reserva pertence (0030); null = solta. */
+  viagemNumero: number | null;
   criadoEm: string;
   /**
    * Quando o serviço foi dado como feito (0026); null = não concluída. A
@@ -676,6 +680,8 @@ export interface CriarReservaRequest {
   /** Ausente = true (o pedido literal do Johnny é reservar o caminhão). */
   bloqueiaCaminhao?: boolean;
   observacoes?: string | null;
+  /** Vincular a uma viagem do caminhão no dia (0030); null = solta. */
+  viagemNumero?: number | null;
 }
 
 /**

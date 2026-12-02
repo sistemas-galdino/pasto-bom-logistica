@@ -70,7 +70,11 @@ export function ReservaCard({
               aria-label="Caminhão indisponível neste período"
             />
           )}
-          <span className="truncate">{reserva.servico}</span>
+          <span className="truncate">
+            {reserva.servico}
+            {reserva.viagemNumero != null &&
+              ` · ${reserva.viagemNumero}ª viagem`}
+          </span>
         </h3>
         <span className="shrink-0 rounded-md border border-dashed border-pedra px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-tinta-suave">
           Reserva

@@ -148,6 +148,7 @@ interface ReservaAgendaRow {
   peso_previsto_kg: number | string | null;
   bloqueia_caminhao: boolean;
   concluida_em: string | null;
+  viagem_numero: number | string | null;
 }
 
 /** Reservas da janela + os nomes que elas precisam, já resolvidos em lote. */
@@ -161,7 +162,7 @@ interface ReservasCarregadas {
 
 const SELECT_RESERVA =
   'id, servico, cidade, produtos, fornecedor_codigo, data_agendada, periodo, ' +
-  'motorista_id, caminhao_id, peso_previsto_kg, bloqueia_caminhao, concluida_em';
+  'motorista_id, caminhao_id, peso_previsto_kg, bloqueia_caminhao, concluida_em, viagem_numero';
 
 const SELECT_AGENDA =
   'id, pedido_id, data_agendada, periodo, motorista_id, caminhao_id, status, ordem_rota, observacao_agendamento, ' +
@@ -794,6 +795,8 @@ function montarSlots(
       pesoPrevistoKg,
       bloqueiaCaminhao: r.bloqueia_caminhao === true,
       concluidaEm: r.concluida_em,
+      viagemNumero:
+        r.viagem_numero === null ? null : Number(r.viagem_numero) || null,
     });
 
     // A reserva também ocupa o caminhão na barra de ocupação: sem peso ela

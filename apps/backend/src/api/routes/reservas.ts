@@ -55,6 +55,8 @@ const criarSchema = z.object({
   // quer dividir o período (coleta de adubo) desmarca na tela.
   bloqueiaCaminhao: z.boolean().optional(),
   observacoes: textoOpcional,
+  /** Viagem do caminhão no dia (0030); null = solta. */
+  viagemNumero: z.number().int().min(1).max(50).nullable().optional(),
 });
 
 const atualizarSchema = criarSchema

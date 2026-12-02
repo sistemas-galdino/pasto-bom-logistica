@@ -1037,6 +1037,7 @@ function ReservasDoCaminhao({
               <div className="flex items-start justify-between gap-2">
                 <h4 className="font-display text-lg font-semibold leading-tight text-tinta">
                   {r.servico}
+                  {r.viagemNumero != null && ` · ${r.viagemNumero}ª viagem`}
                 </h4>
                 {eHoje && (
                   <span className="shrink-0 rounded-md bg-tinta px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-creme-50">

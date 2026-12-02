@@ -28,7 +28,7 @@ import type { PeriodoEntrega, Reserva, StatusReserva } from '@pastobom/shared';
 
 import { supabase } from '../db/supabase.js';
 import { log } from '../log.js';
-import { validarCargaDoAgendamento } from './carga.js';
+import { validarCargaDoAgendamento, viagensDoCaminhaoNoDia } from './carga.js';
 import { TransicaoError } from './erros.js';
 
 // ---------------------------------------------------------------------------
@@ -38,7 +38,7 @@ import { TransicaoError } from './erros.js';
 // String literal única de propósito: concatenar degrada o tipo de retorno do
 // supabase-js para GenericStringError[] e a linha vira `never`.
 const COLUNAS_RESERVA =
-  'id, status, servico, fornecedor_codigo, cidade, produtos, data_agendada, periodo, caminhao_id, motorista_id, peso_previsto_kg, bloqueia_caminhao, observacoes, criado_em, concluida_em';
+  'id, status, servico, fornecedor_codigo, cidade, produtos, data_agendada, periodo, caminhao_id, motorista_id, peso_previsto_kg, bloqueia_caminhao, observacoes, viagem_numero, criado_em, concluida_em';
 
 interface ReservaRow {
   id: string;
@@ -54,6 +54,7 @@ interface ReservaRow {
   peso_previsto_kg: number | string | null;
   bloqueia_caminhao: boolean;
   observacoes: string | null;
+  viagem_numero: number | string | null;
   criado_em: string;
   concluida_em: string | null;
 }
@@ -99,6 +100,7 @@ function mapearReserva(row: ReservaRow, nomes: NomesResolvidos): Reserva {
     pesoPrevistoKg: numeroOuNulo(row.peso_previsto_kg),
     bloqueiaCaminhao: row.bloqueia_caminhao === true,
     observacoes: row.observacoes,
+    viagemNumero: numeroOuNulo(row.viagem_numero),
     criadoEm: row.criado_em,
     concluidaEm: row.concluida_em,
   };
@@ -250,6 +252,8 @@ export interface CriarReservaArgs {
   pesoPrevistoKg?: number | null;
   bloqueiaCaminhao?: boolean;
   observacoes?: string | null;
+  /** Viagem do caminhão no dia (0030); null = solta. */
+  viagemNumero?: number | null;
   usuarioId: string | null;
 }
 
@@ -263,7 +267,17 @@ export interface CriarReservaArgs {
  * que a Natália pediu ("puxar o fornecedor já traz a cidade").
  */
 export async function criarReserva(args: CriarReservaArgs): Promise<Reserva> {
-  const bloqueiaCaminhao = args.bloqueiaCaminhao ?? true;
+  const viagemNumero = args.viagemNumero ?? null;
+  // Vinculada a uma viagem, a reserva é PARTE dela: não bloqueia o caminhão.
+  const bloqueiaCaminhao =
+    viagemNumero !== null ? false : (args.bloqueiaCaminhao ?? true);
+  if (viagemNumero !== null) {
+    await exigirViagemExistente(
+      args.dataAgendada,
+      args.caminhaoId,
+      viagemNumero,
+    );
+  }
   const cidade = await resolverCidade(args.fornecedorCodigo, args.cidade);
 
   await validarCargaDoAgendamento({
@@ -289,6 +303,7 @@ export async function criarReserva(args: CriarReservaArgs): Promise<Reserva> {
       peso_previsto_kg: args.pesoPrevistoKg ?? null,
       bloqueia_caminhao: bloqueiaCaminhao,
       observacoes: args.observacoes ?? null,
+      viagem_numero: viagemNumero,
       criado_por: args.usuarioId,
     })
     .select(COLUNAS_RESERVA)
@@ -302,6 +317,22 @@ export async function criarReserva(args: CriarReservaArgs): Promise<Reserva> {
   const row = data as unknown as ReservaRow;
   const nomes = await resolverNomes([row]);
   return mapearReserva(row, nomes);
+}
+
+/** 422 se a viagem escolhida não existe no caminhão naquele dia (0030). */
+async function exigirViagemExistente(
+  data: string,
+  caminhaoId: string,
+  numero: number,
+): Promise<void> {
+  const { viagens } = await viagensDoCaminhaoNoDia(data, caminhaoId);
+  if (!viagens.some((v) => v.numero === numero)) {
+    throw new TransicaoError(
+      422,
+      'viagem_inexistente',
+      `Este caminhão não tem a ${numero}ª viagem neste dia. Escolha uma viagem que já existe ou deixe a reserva sem viagem.`,
+    );
+  }
 }
 
 export type AtualizarReservaArgs = Partial<Omit<CriarReservaArgs, 'usuarioId'>>;
@@ -339,10 +370,19 @@ export async function atualizarReserva(
     patch.pesoPrevistoKg !== undefined
       ? patch.pesoPrevistoKg
       : numeroOuNulo(atual.peso_previsto_kg);
+  const viagemNumero =
+    patch.viagemNumero !== undefined
+      ? patch.viagemNumero
+      : numeroOuNulo(atual.viagem_numero);
   const bloqueiaCaminhao =
-    patch.bloqueiaCaminhao !== undefined
-      ? patch.bloqueiaCaminhao
-      : atual.bloqueia_caminhao === true;
+    viagemNumero !== null
+      ? false
+      : patch.bloqueiaCaminhao !== undefined
+        ? patch.bloqueiaCaminhao
+        : atual.bloqueia_caminhao === true;
+  if (viagemNumero !== null) {
+    await exigirViagemExistente(dataAgendada, caminhaoId, viagemNumero);
+  }
 
   await validarCargaDoAgendamento({
     alvo: 'reserva',
@@ -368,8 +408,18 @@ export async function atualizarReserva(
   if (patch.pesoPrevistoKg !== undefined) {
     alteracoes.peso_previsto_kg = pesoPrevistoKg;
   }
-  if (patch.bloqueiaCaminhao !== undefined) {
+  if (patch.bloqueiaCaminhao !== undefined || viagemNumero !== null) {
     alteracoes.bloqueia_caminhao = bloqueiaCaminhao;
+  }
+  if (
+    patch.viagemNumero !== undefined ||
+    patch.dataAgendada !== undefined ||
+    patch.caminhaoId !== undefined
+  ) {
+    // Mudou o dia ou o caminhão sem escolher viagem de novo: a viagem antiga
+    // não existe lá — a reserva volta a ser solta.
+    alteracoes.viagem_numero =
+      patch.viagemNumero !== undefined ? viagemNumero : null;
   }
   // Fornecedor e cidade andam juntos: trocar o fornecedor sem reavaliar a cidade
   // deixaria o card apontando para a cidade do fornecedor antigo.
@@ -503,7 +553,8 @@ export async function concluirReserva(args: {
     .single();
 
   if (error || !data) {
-    const mensagem = error?.message ?? 'Falha ao gravar a conclusão da reserva.';
+    const mensagem =
+      error?.message ?? 'Falha ao gravar a conclusão da reserva.';
     throw new TransicaoError(500, 'erro_banco', mensagem);
   }
 
