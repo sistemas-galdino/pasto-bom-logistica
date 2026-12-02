@@ -32,6 +32,8 @@ export interface GrupoCaminhaoProps {
    * ListaEntregasOrdenavel.tsx.
    */
   onReordenar?: ReordenarGrupo;
+  /** Cards enxutos (celular, visão Dia). */
+  enxuto?: boolean;
 }
 
 // O caminhão e a sua carga do período, juntos: barra em cima, clientes embaixo.
@@ -43,6 +45,7 @@ export function GrupoCaminhao({
   onAbrir,
   climaPorPedido,
   onReordenar,
+  enxuto = false,
 }: GrupoCaminhaoProps): React.ReactElement {
   const semCaminhao = grupo.caminhaoId === null;
   // Uma etiqueta por viagem, no PRIMEIRO card dela — e só quando ajuda: o
@@ -119,6 +122,7 @@ export function GrupoCaminhao({
             climaPorPedido={climaPorPedido}
             onReordenar={onReordenar}
             rotulosViagem={rotulosViagem}
+            enxuto={enxuto}
           />
         ) : (
           grupo.entregas.map((e) => (
@@ -129,6 +133,7 @@ export function GrupoCaminhao({
               onAbrir={onAbrir}
               clima={climaPorPedido?.[e.pedidoId] ?? null}
               rotuloViagem={rotulosViagem.get(e.entregaId) ?? null}
+              enxuto={enxuto}
             />
           ))
         )}

@@ -47,6 +47,7 @@ import type {
   CriarReservaRequest,
 } from '@pastobom/shared';
 import { api, ApiError } from '../lib/api';
+import { useEhCelular } from '../lib/tela';
 import { AgendarEntregaModal } from '../components/AgendarEntregaModal';
 import { EntregaDetalheModal } from '../components/EntregaDetalheModal';
 import { ReservaModal } from '../components/ReservaModal';
@@ -67,7 +68,13 @@ import {
 import type { AlvoVaga, SituacaoAgenda, Visao } from '../components/agenda';
 import { useAuth } from '../auth/AuthProvider';
 import { invalidarAgendamento } from '../lib/cache';
-import { addDias, addMeses, hojeLocal, isoDeData } from '../lib/datas';
+import {
+  addDias,
+  addMeses,
+  dataDeIso,
+  hojeLocal,
+  isoDeData,
+} from '../lib/datas';
 import type { PedidoComSaldo } from '../lib/saldo-pedidos';
 import { pilulaFiltro } from '../lib/pilula';
 
@@ -109,9 +116,10 @@ export default function Agendamento(): React.ReactElement {
   const [erroAgendar, setErroAgendar] = useState<string | null>(null);
 
   // Reserva aberta pela faixa (E7) ou pelo botão do cabeçalho.
-  const [reservando, setReservando] = useState<
-    { data: string; caminhaoId?: string } | null
-  >(null);
+  const [reservando, setReservando] = useState<{
+    data: string;
+    caminhaoId?: string;
+  } | null>(null);
   const [erroReserva, setErroReserva] = useState<string | null>(null);
   // Erro ao gravar a ordem arrastada. Não tem modal onde morar (o arrasto é
   // direto no calendário), então vira um aviso no topo da visão Dia.
@@ -163,7 +171,6 @@ export default function Agendamento(): React.ReactElement {
         : filtrarSlotsPorCaminhao(slots, filtroAtivo),
     [slots, filtroAtivo],
   );
-
 
   // Previsão do tempo no cartão, igual à página de Agenda. Só nas visões que
   // desenham cartão — ver o comentário lá. Usa `slotsVisiveis`: quem filtrou um
@@ -429,7 +436,8 @@ export default function Agendamento(): React.ReactElement {
     0,
   );
 
-  const titulo = tituloDoPeriodo(visao, intervalo, ancoraIso);
+  const celular = useEhCelular();
+  const titulo = tituloDoPeriodo(visao, intervalo, ancoraIso, celular);
   const nomeSelecionado =
     caminhoes.find((c) => c.id === filtroAtivo)?.nome ?? null;
 
@@ -547,14 +555,14 @@ export default function Agendamento(): React.ReactElement {
               conclui que "faltou entrega no caminhão".
             */}
             <p className="flex items-start gap-2 text-xs lg:text-[11px] text-pedra">
-                <Info
-                  className="mt-0.5 h-3.5 w-3.5 shrink-0"
-                  aria-hidden="true"
-                />
-                {verEntregues
-                  ? 'Mostrando o que já foi ENTREGUE no período (e as reservas concluídas).'
-                  : 'Mostrando o que está AGENDADO (e o que já saiu em rota). Para ver o que já foi entregue, use "Entregues".'}
-              </p>
+              <Info
+                className="mt-0.5 h-3.5 w-3.5 shrink-0"
+                aria-hidden="true"
+              />
+              {verEntregues
+                ? 'Mostrando o que já foi ENTREGUE no período (e as reservas concluídas).'
+                : 'Mostrando o que está AGENDADO (e o que já saiu em rota). Para ver o que já foi entregue, use "Entregues".'}
+            </p>
 
             {/* A ROTA DE CIDADE NÃO ENTRA NESTA CONTA, e isto não é
                 esquecimento: uma semana que só tem rota realmente não tem
@@ -627,6 +635,10 @@ export default function Agendamento(): React.ReactElement {
 
             {visao === 'semana' && (
               <VisaoSemana
+                onAbrirDia={(iso) => {
+                  setAncora(dataDeIso(iso));
+                  setVisao('dia');
+                }}
                 rotasPorSlot={rotasPorSlot}
                 dias={intervalo.diasData}
                 isoHoje={isoHoje}
@@ -634,7 +646,9 @@ export default function Agendamento(): React.ReactElement {
                 onAbrir={setDetalheId}
                 climaPorPedido={climaPorPedido}
                 renderVagas={(iso) => renderVagas(iso, 'compacta')}
-                onReordenar={podeEscrever && !verEntregues ? reordenar : undefined}
+                onReordenar={
+                  podeEscrever && !verEntregues ? reordenar : undefined
+                }
               />
             )}
 
@@ -653,7 +667,9 @@ export default function Agendamento(): React.ReactElement {
                   porSlot={porSlot}
                   onAbrir={setDetalheId}
                   climaPorPedido={climaPorPedido}
-                  onReordenar={podeEscrever && !verEntregues ? reordenar : undefined}
+                  onReordenar={
+                    podeEscrever && !verEntregues ? reordenar : undefined
+                  }
                 />
               </>
             )}

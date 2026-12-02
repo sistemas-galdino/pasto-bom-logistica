@@ -10,9 +10,11 @@
 
 import React from 'react';
 import { Truck } from 'lucide-react';
+import { useEhCelular } from '../../lib/tela';
 import type {
   AgendaEntrega,
   AgendaSlot,
+  PeriodoEntrega,
   PrevisaoClima,
   RotaCidadeNoSlot,
 } from '@pastobom/shared';
@@ -55,6 +57,69 @@ export function VisaoMes({
   onAbrirDia,
   canceladas,
 }: VisaoMesProps): React.ReactElement {
+  const celular = useEhCelular();
+  if (celular) {
+    // CELULAR (02/12/2026): calendário compacto — o número do dia e quantas
+    // entregas. O toque abre a janela do dia (onAbrirDia), com tudo.
+    return (
+      <div>
+        <div className="grid grid-cols-7 gap-1 pb-1">
+          {DIAS_CURTOS.map((d) => (
+            <div
+              key={d}
+              className="text-center text-[10px] font-semibold uppercase text-tinta-suave"
+            >
+              {d.slice(0, 3)}
+            </div>
+          ))}
+        </div>
+        <div className="grid grid-cols-7 gap-1">
+          {dias.map((d) => {
+            const iso = isoDeData(d);
+            const m = porSlot.get(chaveSlot(iso, 'manha'));
+            const t = porSlot.get(chaveSlot(iso, 'tarde'));
+            const q = (m?.entregas.length ?? 0) + (t?.entregas.length ?? 0);
+            const res = (m?.reservas.length ?? 0) + (t?.reservas.length ?? 0);
+            const foraDoMes = d.getMonth() !== mesAtual;
+            const ehHoje = iso === isoHoje;
+            return (
+              <button
+                key={iso}
+                type="button"
+                onClick={onAbrirDia ? () => onAbrirDia(iso) : undefined}
+                className={`flex min-h-[54px] flex-col items-center justify-start gap-0.5 rounded-lg border py-1 ${
+                  foraDoMes
+                    ? 'border-transparent bg-creme-50/40'
+                    : 'border-linha bg-papel'
+                } ${ehHoje ? 'ring-2 ring-folha/50' : ''}`}
+              >
+                <span
+                  className={`text-xs font-semibold ${foraDoMes ? 'text-pedra' : ehHoje ? 'text-mata' : 'text-tinta'}`}
+                >
+                  {d.getDate()}
+                </span>
+                {q > 0 && (
+                  <span className="min-w-6 rounded-full bg-folha-claro px-1.5 text-[11px] font-bold text-mata">
+                    {q}
+                  </span>
+                )}
+                {res > 0 && (
+                  <span
+                    className="h-1.5 w-1.5 rounded-full border border-mata"
+                    title="Reserva"
+                  />
+                )}
+              </button>
+            );
+          })}
+        </div>
+        <p className="mt-2 text-center text-[11px] text-tinta-suave">
+          Número verde = entregas do dia · bolinha = reserva. Toque no dia para
+          ver tudo.
+        </p>
+      </div>
+    );
+  }
   return (
     <div className="overflow-x-auto">
       <div className="min-w-[820px]">
@@ -112,7 +177,9 @@ export function VisaoMes({
                       }
                     : undefined
                 }
-                title={abrir ? 'Ver os clientes e viagens deste dia' : undefined}
+                title={
+                  abrir ? 'Ver os clientes e viagens deste dia' : undefined
+                }
                 className={`min-h-[104px] rounded-xl border p-2 transition ${
                   abrir
                     ? 'cursor-pointer hover:-translate-y-0.5 hover:border-mata/40 hover:shadow-flutua focus:outline-none focus-visible:ring-2 focus-visible:ring-folha'
@@ -135,7 +202,6 @@ export function VisaoMes({
                   >
                     {d.getDate()}
                   </span>
-
                 </div>
 
                 {rotas.length > 0 && (
@@ -173,17 +239,26 @@ export function VisaoMes({
                         className="flex items-center justify-between rounded bg-terra-claro px-1.5 py-0.5 text-[11px] text-terra-escuro"
                         title={`Canceladas: manhã ${cancManha} · tarde ${cancTarde}`}
                       >
-                        <span>{qCanceladas === 1 ? 'Cancelada' : 'Canceladas'}</span>
+                        <span>
+                          {qCanceladas === 1 ? 'Cancelada' : 'Canceladas'}
+                        </span>
                         <strong>{qCanceladas}</strong>
                       </p>
                     )}
                     {reservas > 0 && (
                       <p
                         className="flex items-center justify-between rounded border border-dashed border-mata/60 bg-creme-50 px-1.5 py-0.5 text-[11px] text-mata-escuro"
-                        title={reservas === 1 ? "1 reserva de caminhão" : `${reservas} reservas de caminhão`}
+                        title={
+                          reservas === 1
+                            ? '1 reserva de caminhão'
+                            : `${reservas} reservas de caminhão`
+                        }
                       >
                         <span className="flex items-center gap-1">
-                          <Truck className="h-3 w-3 shrink-0" aria-hidden="true" />
+                          <Truck
+                            className="h-3 w-3 shrink-0"
+                            aria-hidden="true"
+                          />
                           Reserva
                         </span>
                         <strong>{reservas}</strong>
@@ -225,6 +300,11 @@ export interface VisaoSemanaProps {
    * `data` é a da COLUNA em que o card foi solto.
    */
   onReordenar?: ReordenarAgenda;
+  /**
+   * Celular (02/12/2026): a semana vira uma LISTA DE DIAS e o toque abre o
+   * dia. Sem isto (tela de Rota), o celular segue com as colunas.
+   */
+  onAbrirDia?: (iso: string) => void;
 }
 
 /** Contrato do arrasto nas visões: o dia da rota e o grupo antes/depois. */
@@ -243,7 +323,77 @@ export function VisaoSemana({
   renderVagas,
   rotasPorSlot,
   onReordenar,
+  onAbrirDia,
 }: VisaoSemanaProps): React.ReactElement {
+  const celular = useEhCelular();
+  if (celular && onAbrirDia) {
+    return (
+      <ul className="space-y-2">
+        {dias.map((d) => {
+          const iso = isoDeData(d);
+          const m = porSlot.get(chaveSlot(iso, 'manha'));
+          const t = porSlot.get(chaveSlot(iso, 'tarde'));
+          const qm = m?.entregas.length ?? 0;
+          const qt = t?.entregas.length ?? 0;
+          const res = (m?.reservas.length ?? 0) + (t?.reservas.length ?? 0);
+          const rotas = rotasDoDia(rotasPorSlot, iso);
+          const vazio = qm + qt + res === 0;
+          return (
+            <li key={iso}>
+              <button
+                type="button"
+                onClick={() => onAbrirDia(iso)}
+                className={`flex w-full items-center gap-3 rounded-xl border px-3 py-3 text-left ${
+                  iso === isoHoje
+                    ? 'border-folha bg-folha-claro/40'
+                    : 'border-linha bg-papel'
+                }`}
+              >
+                <span className="w-12 shrink-0 text-center">
+                  <span className="block text-[11px] font-semibold uppercase text-tinta-suave">
+                    {DIAS_CURTOS[d.getDay()]}
+                  </span>
+                  <span className="block font-display text-xl font-bold text-mata-escuro">
+                    {d.getDate()}
+                  </span>
+                </span>
+                <span className="min-w-0 flex-1">
+                  {vazio ? (
+                    <span className="text-sm text-pedra">Sem entregas</span>
+                  ) : (
+                    <span className="flex flex-wrap gap-1.5 text-xs font-semibold">
+                      <span className="rounded bg-folha-claro px-2 py-0.5 text-mata">
+                        Manhã {qm}
+                      </span>
+                      <span className="rounded bg-trigo-claro px-2 py-0.5 text-trigo-escuro">
+                        Tarde {qt}
+                      </span>
+                      {res > 0 && (
+                        <span className="rounded border border-dashed border-mata/60 px-2 py-0.5 text-mata-escuro">
+                          {res === 1 ? '1 reserva' : `${res} reservas`}
+                        </span>
+                      )}
+                    </span>
+                  )}
+                  {rotas.length > 0 && (
+                    <span className="mt-1 block">
+                      <FaixaRotasCidade rotas={rotas} compacto />
+                    </span>
+                  )}
+                </span>
+                <span
+                  aria-hidden="true"
+                  className="shrink-0 text-lg text-pedra"
+                >
+                  ›
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    );
+  }
   return (
     <div className="overflow-x-auto">
       <div className="min-w-[1040px] space-y-4">
@@ -356,6 +506,59 @@ export function VisaoDia({
   rotasPorSlot,
   onReordenar,
 }: VisaoDiaProps): React.ReactElement {
+  // CELULAR (02/12/2026): Manhã e Tarde em ABAS, não uma embaixo da outra —
+  // para ver a tarde não é preciso rolar a manhã inteira. Abre no turno da
+  // hora (depois do meio-dia, na tarde).
+  const celular = useEhCelular();
+  const [turno, setTurno] = React.useState<PeriodoEntrega>(() =>
+    new Date().getHours() >= 12 ? 'tarde' : 'manha',
+  );
+  if (celular) {
+    const contar = (p: PeriodoEntrega) => {
+      const s = porSlot.get(chaveSlot(data, p));
+      return (s?.entregas.length ?? 0) + (s?.reservas.length ?? 0);
+    };
+    const rotas = rotasPorSlot.get(chaveSlot(data, turno)) ?? [];
+    return (
+      <div className="space-y-3">
+        <div
+          className="flex rounded-lg border border-linha bg-papel p-0.5"
+          role="tablist"
+          aria-label="Turno"
+        >
+          {PERIODOS.map((p) => (
+            <button
+              key={p}
+              type="button"
+              role="tab"
+              aria-selected={turno === p}
+              onClick={() => setTurno(p)}
+              className={`flex-1 rounded-md px-3 py-2 text-sm font-semibold transition ${
+                turno === p
+                  ? 'bg-mata text-creme-50 shadow-sm'
+                  : 'text-tinta-suave'
+              }`}
+            >
+              {PERIODO_ROTULO[p]} ({contar(p)})
+            </button>
+          ))}
+        </div>
+        <FaixaRotasCidade rotas={rotas} />
+        <BlocoSlot
+          slot={porSlot.get(chaveSlot(data, turno))}
+          periodo={turno}
+          onAbrir={onAbrir}
+          climaPorPedido={climaPorPedido}
+          enxuto
+          onReordenar={
+            onReordenar
+              ? (antes, depois) => onReordenar({ data, antes, depois })
+              : undefined
+          }
+        />
+      </div>
+    );
+  }
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
       {PERIODOS.map((periodo) => {

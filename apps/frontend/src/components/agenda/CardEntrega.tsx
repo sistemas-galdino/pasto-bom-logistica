@@ -38,6 +38,11 @@ export interface CardEntregaProps {
    * a viagem tem nome. null/ausente = sem etiqueta.
    */
   rotuloViagem?: string | null;
+  /**
+   * Celular, visão Dia (02/12/2026): só cliente, local e peso. Motorista e
+   * caminhão já estão no cabeçalho do grupo; o resto abre no toque.
+   */
+  enxuto?: boolean;
 }
 
 // Ordem de destaque pedida na reunião: CLIENTE, MOTORISTA, BAIRRO (+ cidade).
@@ -52,11 +57,61 @@ export function CardEntrega({
   onAbrir,
   clima,
   rotuloViagem,
+  enxuto = false,
 }: CardEntregaProps): React.ReactElement {
   const meta = STATUS_ENTREGA_META[entrega.status];
   const local = [entrega.bairro, entrega.cidade]
     .filter((p) => p && p.trim().length > 0)
     .join(' · ');
+
+  if (enxuto) {
+    return (
+      <button
+        type="button"
+        onClick={() => onAbrir(entrega.entregaId)}
+        aria-label={`ver produtos de ${entrega.clienteNome || 'cliente'}`}
+        className={`block w-full rounded-xl border px-3 py-2.5 text-left shadow-carta active:scale-[0.99] ${
+          entrega.reagendada
+            ? 'border-laranja/60 bg-laranja-claro'
+            : 'border-linha bg-papel'
+        }`}
+      >
+        <div className="flex items-center gap-2">
+          <span
+            className={`h-2.5 w-2.5 shrink-0 rounded-full ${meta.faixa}`}
+            title={meta.rotulo}
+            aria-label={meta.rotulo}
+          />
+          {entrega.ordemRota !== null && (
+            <span className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-mata px-1 text-[11px] font-bold text-creme-50">
+              {entrega.ordemRota}
+            </span>
+          )}
+          <span className="min-w-0 flex-1 truncate font-display text-sm font-semibold text-tinta">
+            {entrega.clienteNome || 'Cliente'}
+          </span>
+          <span className="shrink-0 text-sm font-semibold text-mata-escuro">
+            {entrega.pesoTotalKg === null
+              ? '—'
+              : `${emToneladas(entrega.pesoTotalKg)} t`}
+          </span>
+        </div>
+        <div className="mt-1 flex items-center gap-2 pl-[18px] text-xs text-tinta-suave">
+          <span className="min-w-0 flex-1 truncate">{local || '—'}</span>
+          {rotuloViagem && (
+            <span className="shrink-0 rounded bg-mata/10 px-1.5 py-0.5 text-[11px] font-semibold text-mata-escuro">
+              {rotuloViagem}
+            </span>
+          )}
+          {entrega.reagendada && (
+            <span className="shrink-0 text-[11px] font-semibold text-laranja-escuro">
+              Reagendada
+            </span>
+          )}
+        </div>
+      </button>
+    );
+  }
 
   return (
     <button

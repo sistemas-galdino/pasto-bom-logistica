@@ -36,13 +36,21 @@ import {
   VisaoSemana,
 } from '../components/agenda';
 import type { SituacaoAgenda, Visao } from '../components/agenda';
-import { ehCelular } from '../lib/tela';
-import { addDias, addMeses, hojeLocal, isoDeData } from '../lib/datas';
+import { ehCelular, useEhCelular } from '../lib/tela';
+import {
+  addDias,
+  addMeses,
+  dataDeIso,
+  hojeLocal,
+  isoDeData,
+} from '../lib/datas';
 
 export default function Agenda(): React.ReactElement {
   // No app do celular a agenda abre sempre no Dia: a semana em sete colunas
   // não cabe na tela. No computador segue a Semana.
-  const [visao, setVisao] = useState<Visao>(() => (ehCelular() ? 'dia' : 'semana'));
+  const [visao, setVisao] = useState<Visao>(() =>
+    ehCelular() ? 'dia' : 'semana',
+  );
   const [ancora, setAncora] = useState<Date>(() => hojeLocal());
   // Abre sempre no que está agendado (Natália, 01/12/2026).
   const [situacao, setSituacao] = useState<SituacaoAgenda>('agendadas');
@@ -97,7 +105,6 @@ export default function Agenda(): React.ReactElement {
     [agendaQuery.data, de, ate],
   );
 
-
   /**
    * PREVISÃO DO TEMPO no cartão da agenda — pedido dela em 11/09/2026: "se você
    * puder colocar na agenda também, fica legal".
@@ -141,7 +148,8 @@ export default function Agenda(): React.ReactElement {
   );
 
   const isoHoje = isoDeData(hojeLocal());
-  const titulo = tituloDoPeriodo(visao, intervalo, ancoraIso);
+  const celular = useEhCelular();
+  const titulo = tituloDoPeriodo(visao, intervalo, ancoraIso, celular);
 
   function navegar(passo: -1 | 1) {
     if (visao === 'dia') setAncora((a) => addDias(a, passo));
@@ -222,6 +230,10 @@ export default function Agenda(): React.ReactElement {
 
             {visao === 'semana' && (
               <VisaoSemana
+                onAbrirDia={(iso) => {
+                  setAncora(dataDeIso(iso));
+                  setVisao('dia');
+                }}
                 rotasPorSlot={rotasPorSlot}
                 dias={intervalo.diasData}
                 isoHoje={isoHoje}

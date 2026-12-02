@@ -7,7 +7,8 @@
 // sua própria navegação sem herdar o estado da tela de Agenda.
 
 import React from 'react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Info } from 'lucide-react';
+import { useEhCelular } from '../../lib/tela';
 import { Legenda } from './Legenda';
 import type { Visao } from './slots';
 
@@ -46,6 +47,122 @@ export function NavegadorPeriodo({
   situacao,
   onSituacao,
 }: NavegadorPeriodoProps): React.ReactElement {
+  const celular = useEhCelular();
+  const [verLegenda, setVerLegenda] = React.useState(false);
+
+  // CELULAR (Natália, 02/12/2026: "achei confusa a visualização"): duas
+  // linhas fixas — navegação e contagem em cima, os filtros como dois botões
+  // segmentados embaixo. A legenda de cores sai do topo e vai para o ⓘ.
+  if (celular) {
+    const seg = (ativo: boolean) =>
+      `flex-1 rounded-md px-2 py-2 text-sm font-semibold transition ${
+        ativo ? 'bg-mata text-creme-50 shadow-sm' : 'text-tinta-suave'
+      }`;
+    const navBtn =
+      'flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-linha bg-papel text-tinta-suave';
+    return (
+      <div className="space-y-2 border-b border-linha bg-creme-50/90 px-3 py-2.5 backdrop-blur">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => onNavegar(-1)}
+            aria-label="Período anterior"
+            className={navBtn}
+          >
+            <ChevronLeft className="h-5 w-5" />
+          </button>
+          <div className="min-w-0 flex-1 text-center">
+            <p className="truncate font-display text-base font-semibold text-mata-escuro">
+              {titulo}
+            </p>
+            <p className="truncate text-xs text-tinta-suave">
+              {totalEntregas === 1 ? '1 entrega' : `${totalEntregas} entregas`}
+              {totalReservas > 0 &&
+                ` · ${totalReservas === 1 ? '1 reserva' : `${totalReservas} reservas`}`}
+              {atualizando && ' · atualizando…'}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavegar(1)}
+            aria-label="Próximo período"
+            className={navBtn}
+          >
+            <ChevronRight className="h-5 w-5" />
+          </button>
+          <button
+            type="button"
+            onClick={onHoje}
+            className="h-10 shrink-0 rounded-lg border border-linha bg-papel px-3 text-sm font-semibold text-tinta-suave"
+          >
+            Hoje
+          </button>
+          <button
+            type="button"
+            onClick={() => setVerLegenda((v) => !v)}
+            aria-label="Legenda de cores"
+            aria-pressed={verLegenda}
+            className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border ${
+              verLegenda
+                ? 'border-mata bg-folha-claro text-mata'
+                : 'border-linha bg-papel text-tinta-suave'
+            }`}
+          >
+            <Info className="h-5 w-5" />
+          </button>
+        </div>
+        <div className="flex gap-2">
+          <div
+            className="flex flex-1 rounded-lg border border-linha bg-papel p-0.5"
+            role="group"
+            aria-label="Visão"
+          >
+            {(['dia', 'semana', 'mes'] as const).map((v) => (
+              <button
+                key={v}
+                type="button"
+                aria-pressed={visao === v}
+                onClick={() => onVisao(v)}
+                className={seg(visao === v)}
+              >
+                {v === 'dia' ? 'Dia' : v === 'semana' ? 'Semana' : 'Mês'}
+              </button>
+            ))}
+          </div>
+          {situacao && onSituacao && (
+            <div
+              className="flex flex-1 rounded-lg border border-linha bg-papel p-0.5"
+              role="group"
+              aria-label="Situação"
+            >
+              <button
+                type="button"
+                aria-pressed={situacao === 'agendadas'}
+                onClick={() => onSituacao('agendadas')}
+                className={seg(situacao === 'agendadas')}
+              >
+                Agendadas
+              </button>
+              <button
+                type="button"
+                aria-pressed={situacao === 'entregues'}
+                onClick={() => onSituacao('entregues')}
+                className={seg(situacao === 'entregues')}
+              >
+                Entregues
+              </button>
+            </div>
+          )}
+        </div>
+        {verLegenda && (
+          <div className="rounded-lg border border-linha bg-papel px-3 py-2">
+            <Legenda />
+          </div>
+        )}
+      </div>
+    );
+  }
+
   const abaCls = (ativo: boolean) =>
     `rounded-lg px-3 py-1.5 text-xs lg:text-[11px] font-semibold transition ${
       ativo

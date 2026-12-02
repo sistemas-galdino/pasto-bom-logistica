@@ -33,8 +33,29 @@ export function tituloDoPeriodo(
   visao: Visao,
   intervalo: IntervaloAgenda,
   ancoraIso: string,
+  /** Celular (02/12/2026): título curto, que cabe numa linha. */
+  curto = false,
 ): string {
   const ancora = dataDeIso(ancoraIso);
+  if (curto) {
+    if (visao === 'dia') {
+      const dia = capitalizar(
+        ancora.toLocaleDateString('pt-BR', { weekday: 'short' }),
+      ).replace('.', '');
+      return `${dia}, ${ancora.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })}`;
+    }
+    if (visao === 'semana') {
+      const c = (iso: string) =>
+        dataDeIso(iso).toLocaleDateString('pt-BR', {
+          day: '2-digit',
+          month: '2-digit',
+        });
+      return `${c(intervalo.inicio)} – ${c(intervalo.fim)}`;
+    }
+    return capitalizar(
+      ancora.toLocaleDateString('pt-BR', { month: 'short', year: 'numeric' }),
+    ).replace('.', '');
+  }
   if (visao === 'dia') {
     return capitalizar(
       ancora.toLocaleDateString('pt-BR', {

@@ -30,6 +30,8 @@ export interface BlocoSlotProps {
    * vem amarrada por quem monta (VisaoDia). Sem ela, nada muda no bloco.
    */
   onReordenar?: ReordenarGrupo;
+  /** Cards enxutos (celular, visão Dia). */
+  enxuto?: boolean;
 }
 
 export function BlocoSlot({
@@ -40,6 +42,7 @@ export function BlocoSlot({
   onAbrir,
   climaPorPedido,
   onReordenar,
+  enxuto = false,
 }: BlocoSlotProps): React.ReactElement {
   const entregas = slot?.entregas ?? [];
   const reservas = slot?.reservas ?? [];
@@ -95,6 +98,7 @@ export function BlocoSlot({
               onAbrir={onAbrir}
               climaPorPedido={climaPorPedido}
               onReordenar={onReordenar}
+              enxuto={enxuto}
             />
           ))}
         </div>
