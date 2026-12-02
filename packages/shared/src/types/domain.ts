@@ -405,6 +405,8 @@ export interface AgendaEntrega {
   criadoEm: string;
   /** Em qual carga do dia do caminhão esta parada caiu (cargas.ts); null sem caminhão. */
   carga: number | null;
+  /** Nome da viagem (0031); null = sem nome. */
+  viagemNome: string | null;
 }
 
 /** Uma carga (viagem) do caminhão no slot — 02/12/2026, ver cargas.ts. */

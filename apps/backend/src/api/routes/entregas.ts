@@ -94,7 +94,7 @@ const criarSchema = z.object({
   /** Viagem escolhida (0029): número, 'nova', ou ausente = a sugestão. */
   viagem: viagemSchema.optional(),
   /** Nome da viagem (0031). */
-  viagemNome: z.string().trim().max(60).optional(),
+  viagemNome: z.string().trim().max(20).optional(),
 });
 
 /**
@@ -121,7 +121,7 @@ const reagendarSchema = z
     /** Viagem escolhida (0029). */
     viagem: viagemSchema.optional(),
     /** Nome da viagem (0031). */
-    viagemNome: z.string().trim().max(60).optional(),
+    viagemNome: z.string().trim().max(20).optional(),
   })
   .refine(
     (o) =>

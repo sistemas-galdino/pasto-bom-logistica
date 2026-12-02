@@ -911,7 +911,7 @@ export async function gravarNomeViagem(args: {
   numero: number;
   nome: string;
 }): Promise<void> {
-  const nome = args.nome.trim().slice(0, 60);
+  const nome = args.nome.trim().slice(0, 20);
   const alvo = supabase.from('viagens_nome');
   const { error } =
     nome === ''

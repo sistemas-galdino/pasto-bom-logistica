@@ -45,6 +45,26 @@ export function GrupoCaminhao({
   onReordenar,
 }: GrupoCaminhaoProps): React.ReactElement {
   const semCaminhao = grupo.caminhaoId === null;
+  // Uma etiqueta por viagem, no PRIMEIRO card dela — e só quando ajuda: o
+  // grupo tem mais de uma viagem, ou a viagem tem nome.
+  const rotulosViagem = React.useMemo(() => {
+    const mapa = new Map<string, string>();
+    const numeros = new Set(
+      grupo.entregas.map((e) => e.carga).filter((n) => n !== null),
+    );
+    const vistas = new Set<number>();
+    for (const e of grupo.entregas) {
+      if (e.carga === null || vistas.has(e.carga)) continue;
+      vistas.add(e.carga);
+      if (numeros.size > 1 || e.viagemNome) {
+        mapa.set(
+          e.entregaId,
+          e.viagemNome ? `${e.carga}ª · ${e.viagemNome}` : rotuloCarga(e.carga),
+        );
+      }
+    }
+    return mapa;
+  }, [grupo.entregas]);
 
   return (
     <div>
@@ -98,6 +118,7 @@ export function GrupoCaminhao({
             onAbrir={onAbrir}
             climaPorPedido={climaPorPedido}
             onReordenar={onReordenar}
+            rotulosViagem={rotulosViagem}
           />
         ) : (
           grupo.entregas.map((e) => (
@@ -107,6 +128,7 @@ export function GrupoCaminhao({
               compacto={compacto}
               onAbrir={onAbrir}
               clima={climaPorPedido?.[e.pedidoId] ?? null}
+              rotuloViagem={rotulosViagem.get(e.entregaId) ?? null}
             />
           ))
         )}

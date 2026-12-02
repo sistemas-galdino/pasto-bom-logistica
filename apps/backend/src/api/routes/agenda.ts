@@ -747,6 +747,7 @@ function montarSlots(
         (linha.data_entregue ? diaLocal(linha.data_entregue) : null),
       criadoEm: linha.criado_em,
       carga: null,
+      viagemNome: null,
       status: linha.status,
     });
 
@@ -836,13 +837,20 @@ function montarSlots(
   // terminasse). A regra mora em @pastobom/shared (cargas.ts), a mesma do
   // servidor ao agendar.
   const cargaDaEntrega = new Map<string, number>();
+  const nomeDaEntrega = new Map<string, string>();
   for (const [chave, lista] of agruparParadasPorDia(paradas)) {
     const [data, caminhaoId] = chave.split('|') as [string, string];
     const caminhao = frota.get(caminhaoId);
     const cargas = montarCargasDoDia(lista, caminhao?.capacidadeKg ?? 0);
     const periodoDe = new Map(lista.map((pp) => [pp.id, pp.periodo]));
     for (const c of cargas) {
-      for (const id of c.ids) cargaDaEntrega.set(id, c.numero);
+      const nomeViagem = nomesViagens.get(
+        chaveNomeViagem(data, caminhaoId, c.numero),
+      );
+      for (const id of c.ids) {
+        cargaDaEntrega.set(id, c.numero);
+        if (nomeViagem) nomeDaEntrega.set(id, nomeViagem);
+      }
       // A carga aparece em cada turno onde tem parada, com o peso TOTAL dela
       // (a barra é da carga). A ocupação é criada se faltar: o caminhão cujas
       // viagens do turno já foram todas entregues não tem card, mas a viagem
@@ -873,8 +881,10 @@ function montarSlots(
     }
   }
   for (const slot of porSlot.values()) {
-    for (const e of slot.entregas)
+    for (const e of slot.entregas) {
       e.carga = cargaDaEntrega.get(e.entregaId) ?? null;
+      e.viagemNome = nomeDaEntrega.get(e.entregaId) ?? null;
+    }
   }
 
   return [...porSlot.values()]

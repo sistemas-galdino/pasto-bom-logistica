@@ -16,7 +16,6 @@ import {
   User,
 } from 'lucide-react';
 import type { AgendaEntrega, PrevisaoClima } from '@pastobom/shared';
-import { rotuloCarga } from '@pastobom/shared';
 import { STATUS_ENTREGA_META } from '../status';
 import { emToneladas } from '../../lib/format';
 import { ClimaResumo } from '../ClimaResumo';
@@ -32,6 +31,13 @@ export interface CardEntregaProps {
    * desenha cartão nenhum, e quem não busca o clima simplesmente não passa.
    */
   clima?: PrevisaoClima | null;
+  /**
+   * Etiqueta da viagem neste card (Natália, 02/12/2026: "não faz sentido esse
+   * tanto de 1ª viagem, deixa um só"). Quem decide é o grupo do caminhão: só
+   * o PRIMEIRO card de cada viagem leva, e só quando há mais de uma viagem ou
+   * a viagem tem nome. null/ausente = sem etiqueta.
+   */
+  rotuloViagem?: string | null;
 }
 
 // Ordem de destaque pedida na reunião: CLIENTE, MOTORISTA, BAIRRO (+ cidade).
@@ -45,6 +51,7 @@ export function CardEntrega({
   compacto,
   onAbrir,
   clima,
+  rotuloViagem,
 }: CardEntregaProps): React.ReactElement {
   const meta = STATUS_ENTREGA_META[entrega.status];
   const local = [entrega.bairro, entrega.cidade]
@@ -66,7 +73,9 @@ export function CardEntrega({
           : undefined
       }
       className={`animate-sobe block w-full cursor-pointer rounded-xl border text-left ${
-        entrega.reagendada ? 'border-laranja/60 bg-laranja-claro' : 'border-linha bg-papel'
+        entrega.reagendada
+          ? 'border-laranja/60 bg-laranja-claro'
+          : 'border-linha bg-papel'
       } shadow-carta transition duration-200 hover:-translate-y-0.5 hover:shadow-flutua focus:outline-none focus-visible:ring-2 focus-visible:ring-folha ${
         compacto ? 'p-2' : 'p-3.5'
       }`}
@@ -74,7 +83,9 @@ export function CardEntrega({
       <div className="flex items-start justify-between gap-2">
         <h4
           className={`flex min-w-0 items-center gap-1.5 font-display font-semibold leading-tight text-tinta ${
-            compacto ? 'text-xs lg:text-[11px]' : 'text-[0.9375rem] lg:text-[13px]'
+            compacto
+              ? 'text-xs lg:text-[11px]'
+              : 'text-[0.9375rem] lg:text-[13px]'
           }`}
         >
           {/* No cartão compacto (mês/semana) não cabe a pílula do status, então
@@ -96,7 +107,9 @@ export function CardEntrega({
           {entrega.ordemRota !== null && (
             <span
               className={`flex shrink-0 items-center justify-center rounded-full bg-mata font-display font-bold text-creme-50 ${
-                compacto ? 'h-4 min-w-4 px-1 text-[10px]' : 'h-5 min-w-5 px-1 text-[11px]'
+                compacto
+                  ? 'h-4 min-w-4 px-1 text-[10px]'
+                  : 'h-5 min-w-5 px-1 text-[11px]'
               }`}
               aria-hidden="true"
               title={`Parada ${entrega.ordemRota} do dia do motorista`}
@@ -115,13 +128,13 @@ export function CardEntrega({
       </div>
 
       {/* Em qual carga do caminhão este pedido caiu (02/12/2026). */}
-      {entrega.carga !== null && (
+      {rotuloViagem && (
         <p
           className={`mt-1 inline-flex rounded bg-mata/10 px-1.5 py-0.5 font-semibold text-mata-escuro ${
             compacto ? 'text-[10px]' : 'text-[11px]'
           }`}
         >
-          {rotuloCarga(entrega.carga)}
+          {rotuloViagem}
         </p>
       )}
 
@@ -142,7 +155,8 @@ export function CardEntrega({
             compacto ? 'text-[10px]' : 'text-xs lg:text-[11px]'
           }`}
         >
-          Entregue em {entrega.dataEntregaReal.slice(8, 10)}/{entrega.dataEntregaReal.slice(5, 7)}
+          Entregue em {entrega.dataEntregaReal.slice(8, 10)}/
+          {entrega.dataEntregaReal.slice(5, 7)}
         </p>
       )}
 
@@ -177,7 +191,10 @@ export function CardEntrega({
             className="mt-0.5 flex items-center gap-1 text-[11px] text-trigo-escuro"
             title={entrega.observacaoAgendamento}
           >
-            <MessageSquareText className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <MessageSquareText
+              className="h-3.5 w-3.5 shrink-0"
+              aria-hidden="true"
+            />
             <span className="truncate">{entrega.observacaoAgendamento}</span>
           </p>
         ) : (

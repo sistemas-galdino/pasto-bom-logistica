@@ -140,12 +140,14 @@ export function SeletorViagem({
         <label className="mt-2 block">
           <span className="text-xs font-semibold text-tinta">
             Nome da {selecionada}ª viagem{' '}
-            <span className="font-normal text-pedra">(opcional)</span>
+            <span className="font-normal text-pedra">
+              (opcional · {nomeViagem.length}/20)
+            </span>
           </span>
           <input
             type="text"
             value={nomeViagem}
-            maxLength={60}
+            maxLength={20}
             placeholder="Ex.: São Gonçalo, João Neri"
             onChange={(e) => onNomeViagem(e.target.value)}
             className="mt-1 w-full rounded-lg border border-linha bg-creme-50 px-3 py-2 text-sm text-tinta outline-none transition focus:border-mata/40 focus:bg-papel"
