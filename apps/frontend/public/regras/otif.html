@@ -55,13 +55,13 @@ footer { color: var(--suave); font-size: .85rem; margin-top: 40px; border-top: 1
 <body>
 <main>
   <h1>Cálculos do OTIF e do tempo de atendimento</h1>
-  <p class="sub">Sistema de Logística · Pasto Bom · como cada número do bloco "Serviço ao cliente" do Dashboard é calculado. Versão de 01/12/2026.</p>
+  <p class="sub">Sistema de Logística · Pasto Bom · como cada número do bloco "Serviço ao cliente" do Dashboard é calculado. Versão de 01/12/2026, revisada em 02/12/2026.</p>
 
   <nav class="indice" aria-label="Índice">
     <b>Índice</b>
     <ol>
       <li><a href="#resumo">Resumo</a></li>
-      <li><a href="#base">Quais viagens entram na conta</a></li>
+      <li><a href="#base">Quais entregas entram na conta</a></li>
       <li><a href="#prazo">No prazo</a></li>
       <li><a href="#completa">Completa</a></li>
       <li><a href="#otif">OTIF</a></li>
@@ -75,12 +75,12 @@ footer { color: var(--suave); font-size: .85rem; margin-top: 40px; border-top: 1
   </nav>
 
   <h2 id="resumo">1. Resumo</h2>
-  <p><b>OTIF</b> (On-Time In-Full, "no prazo e completa") é a porcentagem de viagens em que o cliente recebeu <b>até a data combinada</b> e <b>tudo o que saiu no caminhão</b>.</p>
-  <div class="formula">OTIF (%) = viagens no prazo E completas ÷ viagens encerradas × 100</div>
+  <p><b>OTIF</b> (On-Time In-Full, "no prazo e completa") é a porcentagem de entregas em que o cliente recebeu <b>até a data combinada</b> e <b>tudo o que saiu no caminhão</b>.</p>
+  <div class="formula">OTIF (%) = entregas no prazo E completas ÷ entregas encerradas × 100</div>
   <table>
     <thead><tr><th>Regra</th><th>Decisão</th></tr></thead>
     <tbody>
-      <tr><td>Nível de medição</td><td>Por <b>viagem</b> (cada entrega agendada), não por pedido. Um pedido entregue em 3 viagens conta 3 vezes.</td></tr>
+      <tr><td>Nível de medição</td><td>Por <b>entrega</b> (cada entrega agendada de um pedido), não por pedido nem pela viagem do caminhão. Um pedido entregue em 3 entregas conta 3 vezes.</td></tr>
       <tr><td>Data de referência</td><td>A <b>data combinada</b> com o cliente (data prometida).</td></tr>
       <tr><td>Tolerância</td><td><b>Nenhuma</b>: tem de receber até o dia combinado.</td></tr>
       <tr><td>Não realizada</td><td>Entra na conta como <b>falha</b>.</td></tr>
@@ -89,23 +89,23 @@ footer { color: var(--suave); font-size: .85rem; margin-top: 40px; border-top: 1
     </tbody>
   </table>
 
-  <h2 id="base">2. Quais viagens entram na conta</h2>
-  <p>A base do OTIF são as <b>viagens encerradas</b>, aquelas que já tiveram um desfecho na rua:</p>
+  <h2 id="base">2. Quais entregas entram na conta</h2>
+  <p>A base do OTIF são as <b>entregas encerradas</b>, aquelas que já tiveram um desfecho na rua:</p>
   <table>
-    <thead><tr><th>Status da viagem</th><th>Entra no OTIF?</th><th>Por quê</th></tr></thead>
+    <thead><tr><th>Status da entrega</th><th>Entra no OTIF?</th><th>Por quê</th></tr></thead>
     <tbody>
-      <tr><td>Entregue</td><td><span class="pill nao">Sim</span></td><td>Desfecho da viagem. Passa ou falha conforme prazo e completude.</td></tr>
+      <tr><td>Entregue</td><td><span class="pill nao">Sim</span></td><td>Desfecho da entrega. Passa ou falha conforme prazo e completude.</td></tr>
       <tr><td>Não realizada</td><td><span class="pill nao">Sim</span></td><td>O caminhão foi e a entrega não aconteceu: <b>sempre falha</b>.</td></tr>
       <tr><td>Agendada / Em rota</td><td><span class="pill sim">Não</span></td><td>Ainda não terminou.</td></tr>
-      <tr><td>Cancelada</td><td><span class="pill sim">Não</span></td><td>A venda caiu ou a viagem foi desfeita antes de sair; não é falha de entrega.</td></tr>
-      <tr><td>Restante recusado pelo cliente</td><td><span class="pill sim">Não</span></td><td>É a metade de uma entrega que aconteceu. A falha já aparece na viagem original, como <b>incompleta</b>; contar de novo seria duplicar.</td></tr>
+      <tr><td>Cancelada</td><td><span class="pill sim">Não</span></td><td>A venda caiu ou a entrega foi desfeita antes de sair; não é falha de entrega.</td></tr>
+      <tr><td>Restante recusado pelo cliente</td><td><span class="pill sim">Não</span></td><td>É a metade de uma entrega que aconteceu. A falha já aparece na entrega original, como <b>incompleta</b>; contar de novo seria duplicar.</td></tr>
     </tbody>
   </table>
-  <div class="formula">Base = viagens entregues + viagens não realizadas
+  <div class="formula">Base = entregas feitas + entregas não realizadas
        (sem canceladas e sem o card do restante recusado)</div>
 
   <h2 id="prazo">3. No prazo (On-Time)</h2>
-  <p>Uma viagem entregue está <b>no prazo</b> quando o dia em que o cliente recebeu é igual ou anterior à data combinada.</p>
+  <p>Uma entrega feita está <b>no prazo</b> quando o dia em que o cliente recebeu é igual ou anterior à data combinada.</p>
   <div class="formula">atraso (dias) = dia em que o cliente recebeu − data combinada
 
 No prazo  ⇔  atraso ≤ 0</div>
@@ -113,23 +113,23 @@ No prazo  ⇔  atraso ≤ 0</div>
     <li><b>Dia em que o cliente recebeu</b>: informado na baixa ("Dia em que o cliente recebeu"). Pelo app do motorista é sempre o dia de hoje. Se faltar, usa-se o dia em que a baixa foi dada.</li>
     <li><b>Data combinada</b>: veja a seção <a href="#reagendamento">Reagendamento</a>. Se faltar, usa-se a data agendada.</li>
     <li>Entregar <b>antes</b> do combinado conta como no prazo.</li>
-    <li>Viagem <b>não realizada</b> nunca está no prazo.</li>
+    <li>Entrega <b>não realizada</b> nunca está no prazo.</li>
   </ul>
-  <div class="formula">No prazo (%) = viagens entregues no prazo ÷ base × 100</div>
+  <div class="formula">No prazo (%) = entregas feitas no prazo ÷ base × 100</div>
 
   <h2 id="completa">4. Completa (In-Full)</h2>
-  <p>Uma viagem entregue está <b>completa</b> quando o cliente recebeu, de <b>cada produto</b>, pelo menos a quantidade que saiu no caminhão.</p>
-  <div class="formula">Completa  ⇔  para todo produto da viagem: quantidade recebida ≥ quantidade carregada</div>
+  <p>Uma entrega feita está <b>completa</b> quando o cliente recebeu, de <b>cada produto</b>, pelo menos a quantidade que saiu no caminhão.</p>
+  <div class="formula">Completa  ⇔  para todo produto da entrega: quantidade recebida ≥ quantidade carregada</div>
   <ul>
-    <li>A <b>quantidade carregada</b> é a que foi agendada para aquela viagem, não o total do pedido. Dividir um pedido em várias viagens <b>não</b> torna a viagem incompleta.</li>
+    <li>A <b>quantidade carregada</b> é a que foi agendada para aquela entrega, não o total do pedido. Dividir um pedido em várias entregas <b>não</b> torna a entrega incompleta.</li>
     <li>A <b>quantidade recebida</b> é a informada em "Quanto o cliente recebeu?" ao marcar entregue. Se não foi alterada, vale a carregada.</li>
-    <li>Basta <b>um</b> produto a menos para a viagem inteira ser incompleta. É o critério mais rigoroso, por viagem.</li>
-    <li>Viagem <b>não realizada</b> nunca está completa.</li>
+    <li>Basta <b>um</b> produto a menos para a entrega inteira ser incompleta. É o critério mais rigoroso, por entrega.</li>
+    <li>Entrega <b>não realizada</b> nunca está completa.</li>
   </ul>
-  <div class="formula">Completas (%) = viagens entregues completas ÷ base × 100</div>
+  <div class="formula">Completas (%) = entregas feitas completas ÷ base × 100</div>
 
   <h2 id="otif">5. OTIF</h2>
-  <div class="formula">OTIF (%) = viagens entregues no prazo E completas ÷ base × 100</div>
+  <div class="formula">OTIF (%) = entregas feitas no prazo E completas ÷ base × 100</div>
   <p>Por definição, o OTIF nunca é maior que o "No prazo" nem que o "Completas". Os percentuais têm uma casa decimal.</p>
   <p>No Dashboard, o cartão do OTIF fica na cor de alerta quando o valor está <b>abaixo da meta de 90%</b>.</p>
 
@@ -140,7 +140,7 @@ No prazo  ⇔  atraso ≤ 0</div>
   motivo que penaliza      →  data combinada continua a antiga (entregar depois dela = atraso)
 
 Mudou só período, motorista ou caminhão  →  data combinada não muda, motivo não é exigido</div>
-  <p>Quando o dia muda, escolher o motivo da lista é <b>obrigatório</b>. O campo "Detalhe" continua livre e vai para o histórico da viagem.</p>
+  <p>Quando o dia muda, escolher o motivo da lista é <b>obrigatório</b>. O campo "Detalhe" continua livre e vai para o histórico da entrega.</p>
   <table>
     <thead><tr><th>Motivo de reagendamento</th><th>Penaliza?</th><th>Efeito</th></tr></thead>
     <tbody>
@@ -158,37 +158,37 @@ Mudou só período, motorista ou caminhão  →  data combinada não muda, motiv
   <h2 id="periodo">7. Período e gráfico por mês</h2>
   <ul>
     <li>O bloco segue o filtro de período do Dashboard: 7 dias, 15 dias, 30 dias, Ano ou Tudo.</li>
-    <li>O recorte é pela <b>data combinada</b>: entram as viagens combinadas <b>do início do período até hoje</b>. A pergunta é "o que prometemos para esse período, cumprimos?".</li>
-    <li>Viagens combinadas para o futuro não entram.</li>
+    <li>O recorte é pela <b>data combinada</b>: entram as entregas combinadas <b>do início do período até hoje</b>. A pergunta é "o que prometemos para esse período, cumprimos?".</li>
+    <li>Entregas combinadas para o futuro não entram.</li>
   </ul>
   <div class="formula">Entra no período  ⇔  início do período ≤ data combinada ≤ hoje</div>
-  <p><b>OTIF por mês</b>: mostra sempre os <b>últimos 6 meses</b>, sem depender do filtro. Cada barra é o OTIF das viagens com data combinada naquele mês. Barras abaixo da meta ficam em laranja; mês sem viagem encerrada fica sem barra. O mês corrente só tem as viagens já vencidas, então pode oscilar no começo do mês.</p>
+  <p><b>OTIF por mês</b>: mostra sempre os <b>últimos 6 meses</b>, sem depender do filtro. Cada barra é o OTIF das entregas com data combinada naquele mês. Barras abaixo da meta ficam em laranja; mês sem entrega encerrada fica sem barra. O mês corrente só tem as entregas já vencidas, então pode oscilar no começo do mês.</p>
 
   <h2 id="tempo">8. Tempo de atendimento</h2>
   <p>Mede quanto tempo o cliente espera <b>desde a abertura do pedido</b>. É outro indicador, separado do OTIF: o OTIF pergunta se cumprimos o combinado; o tempo de atendimento pergunta quanto o cliente esperou.</p>
   <ul>
-    <li>Calculado por <b>viagem entregue</b>, no mesmo recorte de período do OTIF, sem o card do restante recusado e só com viagens que têm data de pedido.</li>
+    <li>Calculado por <b>entrega feita</b>, no mesmo recorte de período do OTIF, sem o card do restante recusado e só com entregas que têm data de pedido.</li>
     <li>Usa a <b>mediana</b>, o valor do meio da lista, e não a média. Assim, poucos pedidos muito antigos não distorcem o número.</li>
   </ul>
-  <div class="formula">Pedido aberto → agendado   = dia em que a viagem foi agendada − data de entrada do pedido
-Agendado → entregue        = dia em que o cliente recebeu − dia em que a viagem foi agendada
+  <div class="formula">Pedido aberto → agendado   = dia em que a entrega foi agendada − data de entrada do pedido
+Agendado → entregue        = dia em que o cliente recebeu − dia em que a entrega foi agendada
 Pedido → entregue (todas)  = dia em que o cliente recebeu − data de entrada do pedido
 
 (valores negativos contam como 0)</div>
-  <p><b>"Por nossa conta"</b> é o mesmo cálculo de "Pedido → entregue", tirando as viagens em que o cliente escolheu a data:</p>
+  <p><b>"Por nossa conta"</b> é o mesmo cálculo de "Pedido → entregue", tirando as entregas em que o cliente escolheu a data:</p>
   <ul>
-    <li>marcadas no agendamento como "O cliente pediu para receber nesta data", ou</li>
+    <li>agendadas respondendo <b>"O cliente pediu"</b> na pergunta obrigatória "Quem escolheu esta data?", ou</li>
     <li>reagendadas com um motivo que não penaliza ("Cliente pediu outra data", "Chuva ou estrada sem condição").</li>
   </ul>
   <table>
     <thead><tr><th>Número no Dashboard</th><th>Cálculo</th></tr></thead>
     <tbody>
       <tr><td>Cartão "Tempo de atendimento"</td><td>Mediana de Pedido → entregue, <b>por nossa conta</b>.</td></tr>
-      <tr><td>Pedido aberto → agendado</td><td>Mediana, todas as viagens.</td></tr>
-      <tr><td>Agendado → entregue</td><td>Mediana, todas as viagens.</td></tr>
-      <tr><td>Pedido → entregue (todas)</td><td>Mediana, todas as viagens.</td></tr>
-      <tr><td>Pedido → entregue (por nossa conta)</td><td>Mediana, sem as viagens com data escolhida pelo cliente.</td></tr>
-      <tr><td>Acima de 30 dias (por nossa conta)</td><td>Quantas viagens, por nossa conta, passaram de 30 dias do pedido à entrega.</td></tr>
+      <tr><td>Pedido aberto → agendado</td><td>Mediana, todas as entregas.</td></tr>
+      <tr><td>Agendado → entregue</td><td>Mediana, todas as entregas.</td></tr>
+      <tr><td>Pedido → entregue (todas)</td><td>Mediana, todas as entregas.</td></tr>
+      <tr><td>Pedido → entregue (por nossa conta)</td><td>Mediana, sem as entregas com data escolhida pelo cliente.</td></tr>
+      <tr><td>Acima de 30 dias (por nossa conta)</td><td>Quantas entregas, por nossa conta, passaram de 30 dias do pedido à entrega.</td></tr>
     </tbody>
   </table>
 
@@ -198,15 +198,15 @@ Pedido → entregue (todas)  = dia em que o cliente recebeu − data de entrada 
     <thead><tr><th>Dado</th><th>Onde é registrado</th><th>Campo no banco</th></tr></thead>
     <tbody>
       <tr><td>Data de entrada do pedido</td><td>Vem do Órix</td><td><code>pedidos.data_pedido</code></td></tr>
-      <tr><td>Dia em que a viagem foi agendada</td><td>Ao agendar</td><td><code>entregas.criado_em</code></td></tr>
+      <tr><td>Dia em que a entrega foi agendada</td><td>Ao agendar</td><td><code>entregas.criado_em</code></td></tr>
       <tr><td>Data agendada</td><td>Ao agendar ou reagendar</td><td><code>entregas.data_agendada</code></td></tr>
       <tr><td>Data combinada</td><td>Ao agendar; muda no reagendamento a pedido do cliente</td><td><code>entregas.data_prometida</code></td></tr>
-      <tr><td>Cliente escolheu a data</td><td>Caixinha no agendamento, ou reagendamento que não penaliza</td><td><code>entregas.cliente_pediu_data</code></td></tr>
-      <tr><td>Motivo do reagendamento</td><td>Lista no reagendamento (vai para o histórico da viagem)</td><td><code>motivos_reagendamento</code> · <code>entregas.observacoes</code></td></tr>
+      <tr><td>Cliente escolheu a data</td><td>Pergunta obrigatória "Quem escolheu esta data?" no agendamento, ou reagendamento que não penaliza</td><td><code>entregas.cliente_pediu_data</code></td></tr>
+      <tr><td>Motivo do reagendamento</td><td>Lista no reagendamento (vai para o histórico da entrega)</td><td><code>motivos_reagendamento</code> · <code>entregas.observacoes</code></td></tr>
       <tr><td>Dia em que o cliente recebeu</td><td>Ao marcar entregue</td><td><code>entregas.data_entrega_real</code></td></tr>
       <tr><td>Momento da baixa</td><td>Ao marcar entregue (automático)</td><td><code>entregas.data_entregue</code></td></tr>
       <tr><td>Quantidade carregada / recebida</td><td>Ao agendar / ao marcar entregue</td><td><code>entrega_itens.qtd</code> · <code>entrega_itens.qtd_entregue</code></td></tr>
-      <tr><td>Status e motivo de não realizado</td><td>Ao concluir a viagem</td><td><code>entregas.status</code> · <code>entregas.motivo_nao_entrega</code></td></tr>
+      <tr><td>Status e motivo de não realizado</td><td>Ao concluir a entrega</td><td><code>entregas.status</code> · <code>entregas.motivo_nao_entrega</code></td></tr>
     </tbody>
   </table>
   </div>
@@ -214,20 +214,20 @@ Pedido → entregue (todas)  = dia em que o cliente recebeu − data de entrada 
 
   <h2 id="passado">10. Dados do passado (antes de 01/12/2026)</h2>
   <div class="nota">
-    <p><b>As viagens antigas são medidas com rigor, e o OTIF delas sai mais baixo que o real.</b></p>
+    <p><b>As entregas antigas são medidas com rigor, e o OTIF delas sai mais baixo que o real.</b></p>
     <ul>
-      <li><b>Data combinada</b>: é a <b>primeira data</b> de cada viagem, recuperada do histórico "Reagendada de…". Como nenhum reagendamento antigo tinha motivo, <b>todos contam como nossos</b>, inclusive os que foram a pedido do cliente.</li>
+      <li><b>Data combinada</b>: é a <b>primeira data</b> de cada entrega, recuperada do histórico "Reagendada de…". Como nenhum reagendamento antigo tinha motivo, <b>todos contam como nossos</b>, inclusive os que foram a pedido do cliente.</li>
       <li><b>Dia recebido</b>: é o dia em que a baixa foi dada no sistema. Quase todas as baixas foram feitas pela logística, muitas no dia seguinte à entrega; essas contam como 1 dia de atraso mesmo quando a entrega foi no dia certo.</li>
-      <li><b>Cliente escolheu a data</b>: não existia, então nenhuma viagem antiga é separada no tempo de atendimento "por nossa conta".</li>
+      <li><b>Cliente escolheu a data</b>: não existia, então nenhuma entrega antiga é separada no tempo de atendimento "por nossa conta".</li>
       <li><b>Completas</b>: até agora nenhuma entrega parcial foi registrada, então "Completas" sai em 100%.</li>
     </ul>
   </div>
-  <div class="ok">Daqui para frente, com o motivo do reagendamento, o dia real da entrega e a caixinha do agendamento, os números passam a refletir a experiência do cliente.</div>
+  <div class="ok">Daqui para frente, com o motivo do reagendamento, o dia real da entrega e a pergunta "Quem escolheu esta data?" no agendamento, os números passam a refletir a experiência do cliente.</div>
 
   <h2 id="exemplo">11. Onde ver os números</h2>
   <p>Os valores atuais ficam no <b>Dashboard</b>, no bloco <b>Serviço ao cliente</b>. Eles são recalculados a cada abertura da tela e seguem o filtro de período.</p>
 
-  <footer>Regras em vigor desde 01/12/2026.</footer>
+  <footer>Regras em vigor desde 01/12/2026 · revisadas em 02/12/2026. O OTIF é medido por pedido agendado (cada entrega), não por viagem do caminhão — ver a regra Viagens e separação.</footer>
 </main>
 </body>
 </html>

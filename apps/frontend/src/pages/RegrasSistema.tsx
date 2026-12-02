@@ -15,6 +15,11 @@ const REGRAS = [
     rotulo: 'OTIF e tempo de atendimento',
     arquivo: '/regras/otif.html',
   },
+  {
+    chave: 'viagens',
+    rotulo: 'Viagens e separação',
+    arquivo: '/regras/viagens.html',
+  },
 ] as const;
 
 export default function RegrasSistema(): React.ReactElement {

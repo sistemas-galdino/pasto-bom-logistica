@@ -273,7 +273,7 @@ export function avaliarViagensDoDia(
   };
 }
 
-/** "1ª carga", "2ª carga"… */
+/** "1ª viagem", "2ª viagem"… */
 export function rotuloCarga(numero: number): string {
-  return `${numero}ª carga`;
+  return `${numero}ª viagem`;
 }

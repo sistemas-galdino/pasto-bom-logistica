@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Viagens e separação</title>
+<script>
+  // Dentro do sistema (que é claro) o documento acompanha o tema claro.
+  try { if (window.self !== window.top) document.documentElement.dataset.theme = 'light'; } catch (e) { document.documentElement.dataset.theme = 'light'; }
+</script>
+<style>
+:root {
+  --bg: #F3F6F1; --papel: #FFFFFF; --tinta: #17301F; --suave: #5E6B60; --linha: #D9E3D5;
+  --mata: #2D6A27; --mata-claro: #E1EEDC; --trigo: #8A6D00; --trigo-claro: #FBF3D6;
+  --terra: #9A3B32; --terra-claro: #F7E3E1;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0E1712; --papel: #16231B; --tinta: #E5EFE2; --suave: #A3B4A3; --linha: #2A3B2F;
+    --mata: #7CC36F; --mata-claro: #1F3324; --trigo: #F2C94C; --trigo-claro: #3A3218;
+    --terra: #F0A39A; --terra-claro: #3D2220; color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--tinta); font: 16px/1.6 "Segoe UI", system-ui, sans-serif; padding: 0 16px; }
+main { max-width: 900px; margin: 0 auto; padding: 24px 0 48px; }
+h1 { font-size: clamp(1.6rem, 4vw, 2.2rem); line-height: 1.15; margin: 0 0 6px; }
+h2 { font-size: 1.3rem; margin: 40px 0 10px; padding-top: 8px; border-top: 1px solid var(--linha); }
+h3 { font-size: 1.05rem; margin: 22px 0 6px; }
+p { margin: 8px 0; }
+.sub { color: var(--suave); margin: 0 0 18px; }
+.indice { background: var(--papel); border: 1px solid var(--linha); border-radius: 12px; padding: 12px 18px; }
+.indice ol { margin: 6px 0; padding-left: 20px; columns: 2; column-gap: 28px; }
+@media (max-width: 640px) { .indice ol { columns: 1; } }
+.formula { background: var(--papel); border: 1px solid var(--linha); border-left: 4px solid var(--mata); border-radius: 10px; padding: 12px 16px; margin: 12px 0; font-family: Consolas, "Cascadia Mono", monospace; font-size: .95rem; overflow-x: auto; white-space: pre-wrap; }
+.nota { background: var(--trigo-claro); color: var(--tinta); border-radius: 10px; padding: 10px 14px; margin: 12px 0; font-size: .95rem; }
+.nota b { color: var(--trigo); }
+.ok { background: var(--mata-claro); border-radius: 10px; padding: 10px 14px; margin: 12px 0; font-size: .95rem; }
+table { width: 100%; border-collapse: collapse; background: var(--papel); border: 1px solid var(--linha); border-radius: 10px; overflow: hidden; margin: 12px 0; font-size: .93rem; }
+th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--linha); vertical-align: top; }
+th { background: var(--mata-claro); font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; }
+tr:last-child td { border-bottom: 0; }
+td.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tabela { overflow-x: auto; }
+code { font-family: Consolas, "Cascadia Mono", monospace; font-size: .9em; background: var(--mata-claro); padding: 1px 5px; border-radius: 4px; }
+.pill { display: inline-block; font-size: .78rem; font-weight: 700; padding: 1px 8px; border-radius: 99px; }
+.pill.sim { background: var(--terra-claro); color: var(--terra); }
+.pill.nao { background: var(--mata-claro); color: var(--mata); }
+ul { padding-left: 22px; }
+li { margin: 4px 0; }
+footer { color: var(--suave); font-size: .85rem; margin-top: 40px; border-top: 1px solid var(--linha); padding-top: 12px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Viagens, separação e saída do caminhão</h1>
+  <p class="sub">Sistema de Logística · Pasto Bom · como as viagens são montadas no agendamento, separadas no galpão e colocadas em rota. Versão de 02/12/2026.</p>
+
+  <nav class="indice" aria-label="Índice">
+    <b>Índice</b>
+    <ol>
+      <li><a href="#resumo">Resumo</a></li>
+      <li><a href="#viagem">O que é uma viagem</a></li>
+      <li><a href="#agendar">Escolher a viagem ao agendar</a></li>
+      <li><a href="#limite">Limite de viagens por dia</a></li>
+      <li><a href="#trocar">Trocar de viagem e dar nome</a></li>
+      <li><a href="#antigos">Agendamentos antigos</a></li>
+      <li><a href="#data">Quem escolheu a data</a></li>
+      <li><a href="#reservas">Reservas de caminhão</a></li>
+      <li><a href="#separacao">Separação</a></li>
+      <li><a href="#impressao">Folha de separação</a></li>
+      <li><a href="#motorista">App do motorista</a></li>
+      <li><a href="#acesso">Quem pode fazer o quê</a></li>
+    </ol>
+  </nav>
+
+  <h2 id="resumo">1. Resumo</h2>
+  <ul>
+    <li>Cada caminhão faz <b>viagens</b> no dia (1ª, 2ª, 3ª…), e cada viagem leva <b>vários pedidos</b>.</li>
+    <li>A logística <b>escolhe a viagem</b> de cada pedido ao agendar. O sistema só <b>sugere</b>.</li>
+    <li>O <b>peso</b> é conferido por viagem e só <b>avisa</b>. Quem trava é o <b>limite de viagens por dia</b> do caminhão.</li>
+    <li>O almoxarifado separa <b>por viagem</b>, dentro de cada turno, e imprime uma folha por viagem.</li>
+    <li>O motorista só coloca em rota depois do <b>OK na separação</b> dado no sistema principal.</li>
+  </ul>
+
+  <h2 id="viagem">2. O que é uma viagem</h2>
+  <p>Uma viagem é uma saída do caminhão: ele carrega, sai, entrega os clientes e volta. Ela é identificada por <b>caminhão + dia + número</b>.</p>
+  <ul>
+    <li>O número é do <b>dia</b>: a numeração começa de manhã e continua à tarde. Uma viagem pode ter pedidos da manhã e da tarde.</li>
+    <li>O <b>peso da viagem</b> é a soma dos pedidos dela, com o peso gravado no agendamento. Produto sem peso conta como zero, e a viagem aparece com "peso pendente".</li>
+    <li>Pedidos <b>entregues e não realizados</b> continuam na viagem em que foram. Só o pedido <b>cancelado</b> sai da conta.</li>
+  </ul>
+
+  <h2 id="agendar">3. Escolher a viagem ao agendar</h2>
+  <p>No agendamento (Quadro de pedidos ou Agendamento), depois de escolher o caminhão e o dia, aparecem as viagens daquele caminhão no dia, com o peso e a quantidade de pedidos de cada uma, e a opção <b>+ Nova viagem</b>.</p>
+  <div class="formula">Sugestão do sistema = a última viagem do dia, se ainda não saiu e o pedido cabe na tonelada
+                     senão, uma nova viagem</div>
+  <table>
+    <thead><tr><th>Situação</th><th>Trava?</th><th>O que acontece</th></tr></thead>
+    <tbody>
+      <tr><td>A viagem escolhida passa da tonelada do caminhão</td><td><span class="pill nao">Não</span></td><td>Aparece o aviso "passa X t". Dá para agendar assim mesmo.</td></tr>
+      <tr><td>Escolher "Nova viagem" mesmo com espaço nas outras</td><td><span class="pill nao">Não</span></td><td>Permitido. Quem decide a montagem é a logística.</td></tr>
+      <tr><td>A viagem escolhida já saiu em rota</td><td><span class="pill sim">Sim</span></td><td>Ela aparece desabilitada ("já saiu em rota") e não recebe pedido novo.</td></tr>
+      <tr><td>Nova viagem além do limite do dia</td><td><span class="pill sim">Sim</span></td><td>A opção fica desabilitada. É preciso usar uma viagem que já existe, outro caminhão ou outro dia.</td></tr>
+    </tbody>
+  </table>
+
+  <h2 id="limite">4. Limite de viagens por dia</h2>
+  <p>O limite é cadastrado na tela <b>Caminhões</b> ("viagens por dia"), por intervalo de datas, e soma manhã e tarde.</p>
+  <div class="formula">Viagens do dia = quantidade de viagens diferentes do caminhão no dia
+                 (inclusive as já entregues; cancelada não conta)
+
+Recusa só quando o pedido ABRIRIA uma viagem nova além do limite.
+Pedido que entra numa viagem que já existe sempre passa.</div>
+  <div class="nota"><b>Atenção:</b> até 02/12/2026 esse número contava <b>pedidos</b> por dia. Agora conta <b>viagens</b>. Revise os valores na tela Caminhões. Caminhão sem limite cadastrado não tem trava de quantidade.</div>
+  <p>A faixa de vagas do Agendamento mostra "2/3 viagens". Com as viagens no limite e espaço na última, mostra "3/3 viagens · cabe 1,5 t" e ainda deixa agendar.</p>
+
+  <h2 id="trocar">5. Trocar de viagem e dar nome</h2>
+  <ul>
+    <li>Para mudar um pedido de viagem, use <b>Reagendar</b> e escolha outra viagem, sem precisar mudar a data. As mesmas regras da seção 3 valem.</li>
+    <li>Mudando o dia ou o caminhão no reagendamento, a viagem volta para a sugestão do sistema.</li>
+    <li>Viagem que fica vazia <b>não é renumerada</b>: se a 2ª esvaziar, a 3ª continua sendo 3ª. O ajuste é manual.</li>
+    <li>A viagem pode ter um <b>nome</b> (ex.: "1ª · São Gonçalo", "2ª · João Neri"), dado no agendar ou no reagendar. O nome é da viagem inteira e aparece na agenda, na separação, na folha e no app do motorista. Apagar o texto tira o nome.</li>
+  </ul>
+
+  <h2 id="antigos">6. Agendamentos antigos</h2>
+  <p>Pedidos agendados antes de 02/12/2026 não têm viagem escolhida. Para eles o sistema calcula, na ordem em que foram agendados:</p>
+  <div class="formula">Para cada pedido sem viagem, na ordem do agendamento:
+  se cabe na última viagem do dia → entra nela
+  senão                           → abre a próxima</div>
+
+  <h2 id="data">7. Quem escolheu a data</h2>
+  <p>No agendamento é <b>obrigatório</b> responder "Quem escolheu esta data?": <b>Nós (logística)</b> ou <b>O cliente pediu</b>. O botão Agendar só libera depois da resposta.</p>
+  <p>Quando o cliente pediu (entrega futura, safra, espaço no armazém), a espera não conta como demora nossa no <b>tempo de atendimento</b> do Dashboard. Veja a regra <i>OTIF e tempo de atendimento</i>.</p>
+
+  <h2 id="reservas">8. Reservas de caminhão</h2>
+  <p>Reserva é o caminhão ocupado com algo que não é entrega de cliente (oficina, buscar mercadoria).</p>
+  <table>
+    <thead><tr><th>Tipo</th><th>Bloqueia o caminhão?</th><th>Uso</th></tr></thead>
+    <tbody>
+      <tr><td>Reserva solta, "Caminhão indisponível" marcado</td><td><span class="pill sim">Sim</span></td><td>Nenhuma entrega entra naquele caminhão, dia e turno (ex.: oficina).</td></tr>
+      <tr><td>Reserva solta, desmarcado</td><td><span class="pill nao">Não</span></td><td>O caminhão segue recebendo entregas no turno.</td></tr>
+      <tr><td>Reserva vinculada a uma viagem</td><td><span class="pill nao">Não</span></td><td>Faz parte da viagem (ex.: buscar adubo na volta). Só aceita viagem que já existe no dia.</td></tr>
+    </tbody>
+  </table>
+  <ul>
+    <li>A <b>observação</b> da reserva identifica o produto ou o serviço e aparece na Separação.</li>
+    <li>Reserva <b>concluída</b> sai da Agenda e do Agendamento (aparece em "Entregues") e vai para a coluna <b>Entregue</b> do Quadro.</li>
+  </ul>
+
+  <h2 id="separacao">9. Separação</h2>
+  <ul>
+    <li>A tela mostra o dia escolhido (Hoje, Amanhã, uma data, ou os <b>Atrasados</b>) dividido em <b>Manhã</b> e <b>Tarde</b>.</li>
+    <li>Dentro de cada turno, <b>um card por viagem</b>: caminhão, número e nome da viagem, motorista, peso e "X/Y separados". O card abre os clientes.</li>
+    <li>Viagem com pedidos de manhã e de tarde aparece nos dois turnos, cada card com os clientes daquele turno.</li>
+    <li><b>OK na separação</b> no card dá o OK em todos os pedidos daquela viagem que faltam. O OK por pedido e por item continua dentro do card.</li>
+    <li>As <b>reservas</b> do dia aparecem no turno delas, com a observação, mesmo sem produto para separar.</li>
+    <li>O filtro de caminhão no topo recorta tudo para um caminhão só.</li>
+  </ul>
+
+  <h2 id="impressao">10. Folha de separação</h2>
+  <ul>
+    <li><b>Imprimir</b> no card tira a folha <b>daquela viagem naquele turno</b>, só com os clientes do card.</li>
+    <li><b>Imprimir lista</b>, no topo, tira uma folha para cada card da tela (manhã, depois tarde).</li>
+    <li>A folha traz caminhão, viagem (número e nome), motorista, turno e peso, e a lista <b>por cliente</b>: pedido, local, produtos com quantidade e o quadradinho para marcar. Rodapé com "Separado por", "Hora" e "Conferido".</li>
+    <li>Pelo diálogo de impressão do navegador dá para "Salvar como PDF".</li>
+  </ul>
+
+  <h2 id="motorista">11. App do motorista</h2>
+  <ul>
+    <li>A rota do dia vem <b>agrupada por viagem</b>: "1ª viagem · 2 de 3 concluídas", com peso e paradas. A primeira viagem e a que está na estrada ficam abertas; as seguintes, recolhidas.</li>
+    <li>O motorista <b>não separa</b> pelo app. Enquanto a separação não tiver OK no sistema principal, a viagem mostra "<b>Aguardando separação</b>".</li>
+    <li>Depois do OK, aparece <b>Colocar em rota</b> (por pedido) e <b>Colocar a viagem em rota</b> (a viagem inteira). Os dois pedem confirmação, porque o cliente recebe o WhatsApp de saída.</li>
+    <li>Em rota: <b>Confirmar entrega</b> e <b>Não realizado</b>, como antes. A ordem das paradas informada pelo motorista só muda a ordem <b>dentro</b> da viagem, nunca troca o pedido de viagem.</li>
+  </ul>
+
+  <h2 id="acesso">12. Quem pode fazer o quê</h2>
+  <table>
+    <thead><tr><th>Ação</th><th>Quem</th></tr></thead>
+    <tbody>
+      <tr><td>Agendar, reagendar, escolher e trocar viagem, dar nome à viagem</td><td>Logística</td></tr>
+      <tr><td>Criar e editar reserva de caminhão, rotas de cidade</td><td>Logística</td></tr>
+      <tr><td>Limite de viagens por dia (tela Caminhões)</td><td>Logística</td></tr>
+      <tr><td>OK na separação, imprimir folha</td><td>Logística e almoxarifado</td></tr>
+      <tr><td>Colocar em rota, confirmar entrega, não realizado</td><td>Motorista (as viagens dele, do dia) e logística</td></tr>
+    </tbody>
+  </table>
+
+  <footer>Regras em vigor desde 02/12/2026.</footer>
+</main>
+</body>
+</html>

@@ -212,7 +212,7 @@ export function EntregaCard({
         <span className="truncate">
           {entrega.caminhaoNome || '—'}
           {carga != null && (
-            <span className="font-semibold text-mata-escuro"> · {carga}ª carga</span>
+            <span className="font-semibold text-mata-escuro"> · {carga}ª viagem</span>
           )}
         </span>
         {entrega.pesoTotalKg !== null && (

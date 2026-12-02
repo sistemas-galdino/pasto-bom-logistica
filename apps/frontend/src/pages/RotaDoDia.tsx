@@ -387,7 +387,7 @@ export function RotaDoDia(): React.ReactElement {
       // Uma parte pode ter saído: o refetch mostra o que ficou de verdade.
       void queryClient.invalidateQueries({ queryKey: ['minhas-entregas'] });
       setErroCarga(
-        mensagemDeErro(err, 'Não foi possível pôr a carga inteira em rota.'),
+        mensagemDeErro(err, 'Não foi possível pôr a viagem inteira em rota.'),
       );
     },
   });
@@ -540,7 +540,7 @@ export function RotaDoDia(): React.ReactElement {
                             >
                               ›
                             </span>
-                            {g.carga.numero}ª carga
+                            {g.carga.numero}ª viagem
                             {g.carga.nome ? ` · ${g.carga.nome}` : ''}
                             {g.data !== hojeISO() &&
                               ` · ${formatarData(g.data)}`}
@@ -574,7 +574,7 @@ export function RotaDoDia(): React.ReactElement {
                               }}
                               className="w-full rounded-lg bg-mata px-3 py-2.5 text-sm font-bold text-creme-50 transition hover:bg-mata-escuro"
                             >
-                              Colocar a carga em rota ({paraRota.length})
+                              Colocar a viagem em rota ({paraRota.length})
                             </button>
                           </div>
                         )}
@@ -863,13 +863,13 @@ export function RotaDoDia(): React.ReactElement {
 
       {cargaEmRota && (
         <ConfirmacaoModal
-          titulo="Colocar a carga em rota?"
+          titulo="Colocar a viagem em rota?"
           subtitulo={
             cargaEmRota.length === 1
               ? '1 viagem'
               : `${cargaEmRota.length} viagens`
           }
-          descricao="Todas as viagens desta carga saem para entrega, e cada cliente recebe um WhatsApp avisando que a carga está a caminho."
+          descricao="Todos os pedidos desta viagem saem para entrega, e cada cliente recebe um WhatsApp avisando que a carga está a caminho."
           rotuloConfirmar="Colocar em rota"
           enviando={cargaMutacao.isPending}
           erro={erroCarga}

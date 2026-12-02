@@ -198,7 +198,7 @@ export function BarraOcupacao({
                   }`}
                   title={
                     l.pendente
-                      ? 'Algum pedido desta carga está sem peso cadastrado.'
+                      ? 'Algum pedido desta viagem está sem peso cadastrado.'
                       : cap.nivel === 'excedido'
                         ? `Um pedido sozinho passa da capacidade em ${emToneladas(cap.excedenteKg)} t — divida em viagens.`
                         : undefined
