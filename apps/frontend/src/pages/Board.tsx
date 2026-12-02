@@ -27,10 +27,11 @@ import type {
   CriarReservaRequest,
   Entrega,
   Pedido,
+  PeriodoEntrega,
   Reserva,
   StatusEntrega,
 } from '@pastobom/shared';
-import { ordenarCartoesAgendada } from '@pastobom/shared';
+import { cargaDeCadaParada, montarCargasDoDia, ordenarCartoesAgendada } from '@pastobom/shared';
 import { api, ApiError } from '../lib/api';
 import { invalidarAgendamento } from '../lib/cache';
 import {
@@ -41,6 +42,7 @@ import {
 } from '../lib/saldo-pedidos';
 import { formatarData } from '../lib/format';
 import { useAuth } from '../auth/AuthProvider';
+import { EntregaDetalheModal } from '../components/EntregaDetalheModal';
 import { EntregaCard } from '../components/EntregaCard';
 import { PedidoCard } from '../components/PedidoCard';
 import { AgendarEntregaModal } from '../components/AgendarEntregaModal';
@@ -54,6 +56,7 @@ import { ReagendarEntregaModal } from '../components/ReagendarEntregaModal';
 import { NaoRealizadoModal } from '../components/NaoRealizadoModal';
 import { ReservaCard } from '../components/ReservaCard';
 import { ReservaModal } from '../components/ReservaModal';
+import { AcaoRotasCidade } from '../components/agenda';
 import {
   COLUNAS_ENTREGA,
   STATUS_ENTREGA_META,
@@ -107,6 +110,8 @@ export function Board(): React.ReactElement {
   const [alvoEntrega, setAlvoEntrega] = useState<AlvoEntrega | null>(null);
   const [erroEntrega, setErroEntrega] = useState<string | null>(null);
   const [reagendando, setReagendando] = useState<Entrega | null>(null);
+  // Viagem aberta no detalhe (clique no card) — ver se e quando foi entregue.
+  const [detalheId, setDetalheId] = useState<string | null>(null);
   const [erroReagendar, setErroReagendar] = useState<string | null>(null);
 
   // Conclusão da viagem (em rota -> entregue) com as quantidades recebidas.
@@ -356,7 +361,50 @@ export function Board(): React.ReactElement {
   // --- dados derivados ------------------------------------------------------
 
   const pedidos = useMemo(() => pedidosQuery.data ?? [], [pedidosQuery.data]);
+  // Autocomplete do cadastro de rota de cidade: as cidades dos pedidos na tela.
+  const cidadesDosPedidos = useMemo(
+    () => [...new Set(pedidos.map((p) => p.cidadeCliente?.trim()).filter((c): c is string => !!c))],
+    [pedidos],
+  );
   const entregas = useMemo(() => entregasQuery.data ?? [], [entregasQuery.data]);
+
+  // CARGAS (02/12/2026): em qual viagem do caminhão no dia cada entrega viva
+  // caiu — a MESMA regra da agenda e do servidor (cargas.ts). Mesma queryKey
+  // do modal de agendar: não é requisição a mais.
+  const caminhoesQuery = useQuery({
+    queryKey: ['caminhoes'],
+    queryFn: ({ signal }) => api.listarCaminhoes(signal),
+    staleTime: 5 * 60 * 1000,
+  });
+  const cargaPorEntrega = useMemo(() => {
+    const capacidade = new Map((caminhoesQuery.data ?? []).map((c) => [c.id, c.capacidadeKg]));
+    const grupos = new Map<string, Entrega[]>();
+    for (const e of entregas) {
+      // Entregues e não realizadas do dia continuam ocupando a carga delas.
+      if (e.status === 'cancelada' || e.encerraSaldo || !e.caminhaoId || !e.periodo) continue;
+      const chave = `${e.dataAgendada}|${e.caminhaoId}`;
+      const g = grupos.get(chave) ?? [];
+      g.push(e);
+      grupos.set(chave, g);
+    }
+    const mapa = new Map<string, number>();
+    for (const g of grupos.values()) {
+      const cargas = montarCargasDoDia(
+        g.map((e) => ({
+          id: e.id,
+          periodo: e.periodo as PeriodoEntrega,
+          pesoKg: e.pesoTotalKg,
+          ordemRota: e.ordemRota,
+          criadoEm: e.criadoEm,
+          status: e.status,
+          viagem: e.viagemNumero,
+        })),
+        capacidade.get(g[0]!.caminhaoId as string) ?? 0,
+      );
+      for (const [id, n] of cargaDeCadaParada(cargas)) mapa.set(id, n);
+    }
+    return mapa;
+  }, [entregas, caminhoesQuery.data]);
 
   /** Entregas agrupadas por pedido — insumo do cálculo de saldo. */
   const entregasPorPedido = useMemo(
@@ -552,9 +600,24 @@ export function Board(): React.ReactElement {
    * o que a mudança de lugar da reserva de fato decide — ver o cabeçalho do
    * arquivo em packages/shared.
    */
+  // Reserva CONCLUÍDA sai da Agendada e vai para a Entregue (pedido da Natália,
+  // 01/12/2026) — com a mesma janela de 30 dias da coluna, pela data da reserva,
+  // quando não há filtro de data.
+  const reservasAtivas = useMemo(
+    () => reservasVisiveis.filter((r) => !r.concluidaEm),
+    [reservasVisiveis],
+  );
+  const reservasConcluidas = useMemo(() => {
+    const janelaAtiva = entregaDe === '' && entregaAte === '';
+    const corte = isoMenosDias(DIAS_ENTREGUE);
+    return reservasVisiveis
+      .filter((r) => r.concluidaEm && (!janelaAtiva || r.dataAgendada >= corte))
+      .sort((a, b) => a.dataAgendada.localeCompare(b.dataAgendada));
+  }, [reservasVisiveis, entregaDe, entregaAte]);
+
   const cartoesAgendada = useMemo(
-    () => ordenarCartoesAgendada(entregasPorStatus.agendada, reservasVisiveis),
-    [entregasPorStatus, reservasVisiveis],
+    () => ordenarCartoesAgendada(entregasPorStatus.agendada, reservasAtivas),
+    [entregasPorStatus, reservasAtivas],
   );
 
   const entregaSeparacao = useMemo(
@@ -688,6 +751,8 @@ export function Board(): React.ReactElement {
           setErroNaoRealizado(null);
           setAlvoNaoRealizado(entrega);
         }}
+        onAbrir={(entrega) => setDetalheId(entrega.id)}
+        carga={cargaPorEntrega.get(e.id) ?? null}
       />
     );
   }
@@ -758,6 +823,10 @@ export function Board(): React.ReactElement {
               + Reservar caminhão
             </button>
           )}
+          {/* Cadastro de rota de cidade também aqui, ao lado da reserva
+              (Natália, 01/12/2026). Para quem não é logística o componente
+              devolve null. */}
+          <AcaoRotasCidade cidadesSugeridas={cidadesDosPedidos} />
           <button
             type="button"
             onClick={() => setVerCancelados(false)}
@@ -1022,7 +1091,11 @@ export function Board(): React.ReactElement {
                 onde o caminhão está comprometido e nada aconteceu ainda. */}
             {COLUNAS_ENTREGA.map((status) => {
               const ehAgendada = status === 'agendada';
-              const reservas = ehAgendada ? reservasVisiveis.length : 0;
+              const reservas = ehAgendada
+                ? reservasAtivas.length
+                : status === 'entregue'
+                  ? reservasConcluidas.length
+                  : 0;
               const cartoes = entregasPorStatus[status].length + reservas;
               return (
                 <Coluna
@@ -1053,7 +1126,26 @@ export function Board(): React.ReactElement {
                           cartaoEntrega(c.entrega)
                         ),
                       )
-                    : entregasPorStatus[status].map((e) => cartaoEntrega(e))}
+                    : [
+                        ...entregasPorStatus[status].map((e) => cartaoEntrega(e)),
+                        ...(status === 'entregue'
+                          ? reservasConcluidas.map((r) => (
+                              <ReservaCard
+                                key={`reserva:${r.id}`}
+                                reserva={r}
+                                podeEscrever={podeEscrever}
+                                onEditar={(reserva) => {
+                                  setErroReserva(null);
+                                  setReservaEdicao(reserva);
+                                }}
+                                onCancelar={(reserva) => {
+                                  setErroCancelarReserva(null);
+                                  setCancelandoReserva(reserva);
+                                }}
+                              />
+                            ))
+                          : []),
+                      ]}
                 </Coluna>
               );
             })}
@@ -1077,6 +1169,13 @@ export function Board(): React.ReactElement {
           onConfirmar={(dados) =>
             agendarMutacao.mutate({ pedidoId: agendando.pedido.id, ...dados })
           }
+        />
+      )}
+
+      {detalheId && (
+        <EntregaDetalheModal
+          entregaId={detalheId}
+          onFechar={() => setDetalheId(null)}
         />
       )}
 
@@ -1133,6 +1232,7 @@ export function Board(): React.ReactElement {
           entrega={concluindo}
           enviando={concluirMutacao.isPending}
           erro={erroConcluir}
+          perguntarData
           onCancelar={() => {
             if (!concluirMutacao.isPending) {
               setConcluindo(null);

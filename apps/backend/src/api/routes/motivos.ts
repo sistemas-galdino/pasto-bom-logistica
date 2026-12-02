@@ -17,7 +17,7 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 
-import type { MotivoNaoEntrega } from '@pastobom/shared';
+import type { MotivoNaoEntrega, MotivoReagendamento } from '@pastobom/shared';
 
 import { supabase } from '../../db/supabase.js';
 import { log } from '../../log.js';
@@ -99,6 +99,41 @@ export async function motivosRoutes(app: FastifyInstance): Promise<void> {
     }
 
     return reply.send(((data ?? []) as MotivoRow[]).map(mapearMotivo));
+  });
+
+  // GET /motivos-reagendamento — a lista do reagendamento (0028), ativos e na
+  // ordem. `penaliza` diz se o motivo conta contra o prazo do OTIF. Cadastro
+  // pela própria tabela por enquanto: a tela de Motivos cuida só dos de não
+  // entrega.
+  app.get('/motivos-reagendamento', async (_req, reply) => {
+    const { data, error } = await supabase
+      .from('motivos_reagendamento')
+      .select('id, descricao, penaliza, ativo, ordem')
+      .eq('ativo', true)
+      .order('ordem', { ascending: true })
+      .order('descricao', { ascending: true });
+    if (error) {
+      log.error(`[GET /motivos-reagendamento] erro: ${error.message}`);
+      return reply
+        .code(500)
+        .send({ error: 'erro_banco', message: error.message });
+    }
+    const lista: MotivoReagendamento[] = (
+      (data ?? []) as {
+        id: string;
+        descricao: string | null;
+        penaliza: boolean | null;
+        ativo: boolean | null;
+        ordem: number | string | null;
+      }[]
+    ).map((r) => ({
+      id: r.id,
+      descricao: r.descricao ?? '',
+      penaliza: r.penaliza !== false,
+      ativo: r.ativo === true,
+      ordem: Number(r.ordem) || 0,
+    }));
+    return reply.send(lista);
   });
 
   // POST /motivos

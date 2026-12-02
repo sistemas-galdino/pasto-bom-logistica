@@ -134,6 +134,32 @@ export interface EntregaItem {
  * do quadro precisa deles — o front não faz uma segunda chamada só para saber
  * de quem é a carga.
  */
+/** As viagens de um caminhão num dia — seletor do agendamento (0029). */
+export interface ViagensDoDia {
+  capacidadeKg: number;
+  /** null = sem limite cadastrado para a data. */
+  maxViagensDia: number | null;
+  viagens: {
+    numero: number;
+    pesoKg: number;
+    pesoPendente: boolean;
+    pedidos: number;
+    /** Já saiu em rota: não recebe pedido novo. */
+    saiu: boolean;
+    periodos: PeriodoEntrega[];
+  }[];
+}
+
+/** A carga (viagem do caminhão no dia) em que uma entrega caiu — cargas.ts. */
+export interface CargaDaEntrega {
+  numero: number;
+  /** Peso total da carga (todas as paradas, inclusive as já concluídas). */
+  pesoKg: number;
+  capacidadeKg: number;
+  paradas: number;
+  concluidas: number;
+}
+
 export interface Entrega {
   id: string;
   pedidoId: string;
@@ -158,8 +184,29 @@ export interface Entrega {
    * a rota na estrada por erro de banco.
    */
   ordemRota: number | null;
+  /**
+   * A carga do caminhão no dia em que esta viagem caiu (02/12/2026). Só vem
+   * preenchida onde o servidor calcula (app do motorista); ausente nas demais.
+   */
+  carga?: CargaDaEntrega | null;
+  /** Viagem ESCOLHIDA no agendamento (0029); null = calculada. */
+  viagemNumero: number | null;
 
   dataEntregue: string | null;
+  /**
+   * OTIF (0028): a data COMBINADA com o cliente. Nasce igual à agendada e só
+   * acompanha o reagendamento quando o motivo não penaliza (o cliente pediu).
+   * Sempre preenchida: viagem anterior à 0028 cai na data agendada.
+   */
+  dataPrometida: string;
+  /**
+   * OTIF (0028): o dia em que o cliente RECEBEU, informado na baixa. Difere de
+   * `dataEntregue` (a hora do clique) quando a baixa é feita depois. Null
+   * enquanto não foi entregue.
+   */
+  dataEntregaReal: string | null;
+  /** O cliente escolheu esta data (0028): a espera não conta como demora nossa. */
+  clientePediuData: boolean;
   motivoNaoEntrega: string | null;
   observacoes: string | null;
   /**
@@ -344,6 +391,25 @@ export interface AgendaEntrega {
   pedidoParcial: boolean;
   /** Recado de quem agendou (ver `Entrega.observacaoAgendamento`). */
   observacaoAgendamento: string | null;
+  /** O dia desta viagem já foi mudado (ver lerReagendamentos). */
+  reagendada: boolean;
+  /** Motivo do último reagendamento; null sem reagendamento ou sem motivo. */
+  motivoReagendamento: string | null;
+  /** Dia em que o cliente recebeu (só nas entregues). */
+  dataEntregaReal: string | null;
+  /** Instante do agendamento (sequência das cargas). */
+  criadoEm: string;
+  /** Em qual carga do dia do caminhão esta parada caiu (cargas.ts); null sem caminhão. */
+  carga: number | null;
+}
+
+/** Uma carga (viagem) do caminhão no slot — 02/12/2026, ver cargas.ts. */
+export interface AgendaCarga {
+  /** 1ª, 2ª… do DIA (a numeração continua da manhã para a tarde). */
+  numero: number;
+  pesoKg: number;
+  pesoPendente: boolean;
+  entregas: number;
 }
 
 /** Ocupação de um caminhão dentro de um slot (data + período). */
@@ -356,6 +422,8 @@ export interface AgendaOcupacao {
   motoristaId: string | null;
   motoristaNome: string | null;
   entregas: number;
+  /** As cargas deste caminhão NESTE slot, em ordem. */
+  cargas: AgendaCarga[];
 }
 
 /**
@@ -445,6 +513,18 @@ export interface AgendaResposta {
    * Obrigatório: esquecer de preencher tem de ser erro de compilação.
    */
   rotas: RotaCidade[];
+  /**
+   * Viagens CANCELADAS da janela, contadas por dia e período (Natália,
+   * 01/12/2026: "quando canceladas mostrar também" no mês). Só a contagem: a
+   * cancelada não ocupa caminhão nem vira cartão.
+   */
+  canceladas: AgendaCanceladas[];
+}
+
+export interface AgendaCanceladas {
+  data: string;
+  periodo: PeriodoEntrega;
+  total: number;
 }
 
 /**
@@ -639,6 +719,19 @@ export interface MotivoNaoEntrega {
   /** Ordem de exibição; empate desempata por descrição. */
   ordem: number;
   criadoEm: string;
+}
+
+/**
+ * Motivo de reagendamento (0028). `penaliza` = conta contra o prazo do OTIF:
+ * a data prometida ao cliente continua a antiga. Sem penalidade (o cliente
+ * pediu, chuva), a promessa passa a ser a nova data.
+ */
+export interface MotivoReagendamento {
+  id: string;
+  descricao: string;
+  penaliza: boolean;
+  ativo: boolean;
+  ordem: number;
 }
 
 // ---------------------------------------------------------------------------

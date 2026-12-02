@@ -22,10 +22,18 @@
 // Este componente NÃO faz a mutação: monta o corpo com apenas o que mudou e
 // entrega ao quadro, que é quem chama a API.
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import type { Caminhao, Entrega, MotoristaResumo, PeriodoEntrega } from '@pastobom/shared';
+import type {
+  Caminhao,
+  Entrega,
+  EscolhaViagem,
+  MotoristaResumo,
+  PeriodoEntrega,
+} from '@pastobom/shared';
 import { api } from '../lib/api';
+import { avaliarViagem } from '../lib/viagens';
+import { SeletorViagem } from './SeletorViagem';
 import { ClimaResumo } from './ClimaResumo';
 import { formatarData } from '../lib/format';
 
@@ -35,7 +43,11 @@ export interface ReagendarBody {
   motoristaId?: string;
   caminhaoId?: string;
   motivo?: string;
+  /** Motivo da lista (0028); obrigatório quando a data muda. */
+  motivoReagendamento?: string;
   avisarCliente?: boolean;
+  /** Viagem escolhida (0029). */
+  viagem?: number | 'nova';
 }
 
 interface Props {
@@ -86,10 +98,15 @@ export function ReagendarEntregaModal({
   // não preencher o agendamento de novo.
   const dataAtual = paraCampoData(entrega.dataAgendada);
   const [data, setData] = useState(dataAtual);
-  const [periodo, setPeriodo] = useState<PeriodoEntrega | ''>(entrega.periodo ?? '');
+  const [periodo, setPeriodo] = useState<PeriodoEntrega | ''>(
+    entrega.periodo ?? '',
+  );
   const [motoristaId, setMotoristaId] = useState(entrega.motoristaId ?? '');
   const [caminhaoId, setCaminhaoId] = useState(entrega.caminhaoId ?? '');
   const [motivo, setMotivo] = useState('');
+  // Motivo da LISTA (0028): decide se a promessa ao cliente acompanha a data
+  // nova no OTIF. Só é exigido quando o DIA muda.
+  const [motivoLista, setMotivoLista] = useState('');
   // DESMARCADO por padrão: trocar só o caminhão na mesma data é ajuste interno
   // e não justifica uma segunda mensagem ao cliente. Quem já recebeu "sua
   // entrega é dia 12" não quer um WhatsApp por causa de troca de motorista.
@@ -120,9 +137,49 @@ export function ReagendarEntregaModal({
     queryKey: ['caminhoes'],
     queryFn: ({ signal }) => api.listarCaminhoes(signal),
   });
+  const motivosQuery = useQuery({
+    queryKey: ['motivos-reagendamento'],
+    queryFn: ({ signal }) => api.listarMotivosReagendamento(signal),
+    staleTime: 10 * 60 * 1000,
+  });
+  const motivosLista = motivosQuery.data ?? [];
 
   const motoristas: MotoristaResumo[] = motoristasQuery.data ?? [];
-  const caminhoes: Caminhao[] = (caminhoesQuery.data ?? []).filter((c) => c.ativo);
+  const caminhoes: Caminhao[] = (caminhoesQuery.data ?? []).filter(
+    (c) => c.ativo,
+  );
+
+  // 0029: a VIAGEM do caminhão no dia. No mesmo dia e caminhão começa na viagem
+  // atual; mudou um dos dois, começa na sugestão.
+  const mesmoDiaECaminhao =
+    (data === '' || data === dataAtual) &&
+    (caminhaoId === '' || caminhaoId === entrega.caminhaoId);
+  const viagemAtual: EscolhaViagem = mesmoDiaECaminhao
+    ? entrega.viagemNumero
+    : null;
+  const [escolhaViagem, setEscolhaViagem] =
+    useState<EscolhaViagem>(viagemAtual);
+  useEffect(() => setEscolhaViagem(viagemAtual), [data, caminhaoId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const viagensQuery = useQuery({
+    queryKey: ['viagens', data, caminhaoId, entrega.id],
+    queryFn: ({ signal }) =>
+      api.listarViagens(data, caminhaoId, entrega.id, signal),
+    enabled: data !== '' && caminhaoId !== '',
+  });
+  const caminhaoDaViagem = caminhoes.find((c) => c.id === caminhaoId);
+  const pesoDaEntrega = entrega.itens.some((i) => i.pesoUnitKg === null)
+    ? null
+    : entrega.itens.reduce((s, i) => s + i.qtd * (i.pesoUnitKg ?? 0), 0);
+  const viagem = avaliarViagem({
+    resumo: viagensQuery.data,
+    pesoKg: pesoDaEntrega,
+    periodo: (periodo || entrega.periodo || 'manha') as PeriodoEntrega,
+    escolha: escolhaViagem,
+    capacidadeKg:
+      caminhaoDaViagem?.capacidadeKg ?? viagensQuery.data?.capacidadeKg ?? 0,
+    limites: [],
+    data,
+  });
 
   // Esc fecha e o corpo para de rolar atrás do modal — igual ao detalhe da
   // entrega.
@@ -144,22 +201,38 @@ export function ReagendarEntregaModal({
 
   const mudouData = data !== '' && data !== dataAtual;
   const mudouPeriodo = periodo !== '' && periodo !== entrega.periodo;
-  const mudouMotorista = motoristaId !== '' && motoristaId !== entrega.motoristaId;
+  const mudouMotorista =
+    motoristaId !== '' && motoristaId !== entrega.motoristaId;
   const mudouCaminhao = caminhaoId !== '' && caminhaoId !== entrega.caminhaoId;
   const mudouSlotDeTempo = mudouData || mudouPeriodo;
-  const algoMudou = mudouSlotDeTempo || mudouMotorista || mudouCaminhao;
+  const mudouViagem =
+    mesmoDiaECaminhao &&
+    escolhaViagem !== null &&
+    escolhaViagem !== entrega.viagemNumero;
+  const algoMudou =
+    mudouSlotDeTempo || mudouMotorista || mudouCaminhao || mudouViagem;
 
   // O backend exige os quatro para revalidar a capacidade do caminhão. Viagem
   // antiga sem período/motorista/caminhão preenchido só reagenda se a pessoa
   // completar o slot aqui — melhor dizer isso na tela do que colher o 422.
-  const faltaCompletar = periodo === '' || motoristaId === '' || caminhaoId === '';
+  const faltaCompletar =
+    periodo === '' || motoristaId === '' || caminhaoId === '';
 
   const motivoLimpo = motivo.trim();
   const motivoInvalido = motivoLimpo !== '' && motivoLimpo.length < 3;
 
   const dataNoPassado = data !== '' && data < hojeISO();
 
-  const bloqueado = enviando || !algoMudou || faltaCompletar || motivoInvalido;
+  const faltaMotivoLista = mudouData && motivoLista === '';
+  const motivoEscolhido = motivosLista.find((m) => m.descricao === motivoLista);
+
+  const bloqueado =
+    enviando ||
+    !algoMudou ||
+    faltaCompletar ||
+    motivoInvalido ||
+    faltaMotivoLista ||
+    viagem.motivo === 'viagem_saiu';
 
   function confirmar(): void {
     if (bloqueado) return;
@@ -173,9 +246,14 @@ export function ReagendarEntregaModal({
     if (mudouMotorista) body.motoristaId = motoristaId;
     if (mudouCaminhao) body.caminhaoId = caminhaoId;
     if (motivoLimpo !== '') body.motivo = motivoLimpo;
+    if (mudouData && motivoLista !== '') body.motivoReagendamento = motivoLista;
     // O aviso só existe quando a data ou o período mudou — o backend ignora nos
     // outros casos, então não mandamos para não parecer que saiu.
     if (avisarCliente && mudouSlotDeTempo) body.avisarCliente = true;
+    // A viagem vai quando foi escolhida aqui, ou quando dia/caminhão mudaram
+    // (aí o servidor precisa saber se é a sugestão, uma existente ou nova).
+    if (mudouViagem || escolhaViagem !== null)
+      body.viagem = viagem.envio ?? undefined;
 
     onConfirmar(body);
   }
@@ -211,8 +289,8 @@ export function ReagendarEntregaModal({
               : 'A separação não é perdida no reagendamento.'}
           </p>
           <p className="mt-0.5 text-[11px] text-mata-escuro/80">
-            Só mudam o dia e quem leva. Quantidades, produtos e peso desta viagem
-            continuam os mesmos.
+            Só mudam o dia e quem leva. Quantidades, produtos e peso desta
+            viagem continuam os mesmos.
           </p>
         </div>
 
@@ -246,7 +324,9 @@ export function ReagendarEntregaModal({
             <select
               value={periodo}
               disabled={enviando}
-              onChange={(e) => setPeriodo(e.target.value as PeriodoEntrega | '')}
+              onChange={(e) =>
+                setPeriodo(e.target.value as PeriodoEntrega | '')
+              }
               className={`mt-1 ${campoCls}`}
             >
               <option value="">Escolha…</option>
@@ -294,16 +374,64 @@ export function ReagendarEntregaModal({
             )}
           </label>
 
+          {caminhaoId !== '' && data !== '' && caminhaoDaViagem && (
+            <div className="sm:col-span-2 -mt-3">
+              <SeletorViagem
+                resumo={viagensQuery.data}
+                carregando={viagensQuery.isLoading}
+                avaliacao={viagem}
+                pesoKg={pesoDaEntrega}
+                escolha={escolhaViagem}
+                onEscolher={setEscolhaViagem}
+                nomeCaminhao={caminhaoDaViagem.nome}
+              />
+            </div>
+          )}
+
+          {mudouData && (
+            <label className="block sm:col-span-2">
+              <span className="text-sm font-semibold text-tinta">
+                Motivo da mudança de data
+              </span>
+              <select
+                value={motivoLista}
+                disabled={enviando}
+                onChange={(e) => setMotivoLista(e.target.value)}
+                className={`mt-1 ${campoCls}`}
+              >
+                <option value="">Escolha…</option>
+                {motivosLista.map((m) => (
+                  <option key={m.id} value={m.descricao}>
+                    {m.descricao}
+                  </option>
+                ))}
+              </select>
+              <span
+                className={`mt-1 block text-[11px] ${
+                  motivoEscolhido?.penaliza
+                    ? 'font-semibold text-trigo-escuro'
+                    : 'text-pedra'
+                }`}
+              >
+                {motivoEscolhido
+                  ? motivoEscolhido.penaliza
+                    ? `Motivo nosso: no indicador de prazo, a data combinada continua ${formatarData(entrega.dataPrometida)}.`
+                    : 'A data combinada com o cliente passa a ser a nova data.'
+                  : 'Obrigatório quando a data muda. Conta no indicador de entregas no prazo.'}
+              </span>
+            </label>
+          )}
+
           <label className="block sm:col-span-2">
             <span className="text-sm font-semibold text-tinta">
-              Motivo <span className="font-normal text-pedra">(opcional)</span>
+              Detalhe <span className="font-normal text-pedra">(opcional)</span>
             </span>
             <input
               type="text"
               value={motivo}
               maxLength={500}
               disabled={enviando}
-              placeholder="ex.: chuva na estrada, cliente pediu outro dia"
+              placeholder="ex.: o cliente vai estar viajando até quinta"
               onChange={(e) => setMotivo(e.target.value)}
               className={`mt-1 ${campoCls}`}
             />
@@ -335,7 +463,9 @@ export function ReagendarEntregaModal({
           <span className="text-sm">
             <span
               className={
-                mudouSlotDeTempo ? 'font-semibold text-tinta' : 'text-tinta-suave'
+                mudouSlotDeTempo
+                  ? 'font-semibold text-tinta'
+                  : 'text-tinta-suave'
               }
             >
               Avisar o cliente da nova data
@@ -360,9 +490,9 @@ export function ReagendarEntregaModal({
 
         {faltaCompletar && (
           <p className="mt-4 rounded-lg border border-trigo/40 bg-trigo-claro px-3 py-2 text-sm text-trigo-escuro">
-            Esta viagem está sem período, motorista ou caminhão. Complete os três
-            para reagendar — é o que permite conferir se a carga cabe no caminhão
-            no dia novo.
+            Esta viagem está sem período, motorista ou caminhão. Complete os
+            três para reagendar — é o que permite conferir se a carga cabe no
+            caminhão no dia novo.
           </p>
         )}
 

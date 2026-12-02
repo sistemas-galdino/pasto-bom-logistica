@@ -86,6 +86,12 @@ export interface GrupoCaminhaoAgenda {
  * Cliente sem nome cai no fim: é dado incompleto, não é o "cliente A".
  */
 function compararEntregas(a: AgendaEntrega, b: AgendaEntrega): number {
+  // 02/12/2026: a CARGA vem antes de tudo — a ordem das paradas vale dentro
+  // dela (cargas.ts). Sem carga (dado antigo, sem caminhão) vai para o fim.
+  const cA = a.carga ?? Number.POSITIVE_INFINITY;
+  const cB = b.carga ?? Number.POSITIVE_INFINITY;
+  if (cA !== cB) return cA < cB ? -1 : 1;
+
   const temA = a.ordemRota !== null;
   const temB = b.ordemRota !== null;
   // Sequenciada antes da não sequenciada: null não é "a parada zero", é a que
@@ -93,6 +99,11 @@ function compararEntregas(a: AgendaEntrega, b: AgendaEntrega): number {
   if (temA !== temB) return temA ? -1 : 1;
   if (temA && temB && a.ordemRota !== b.ordemRota) {
     return (a.ordemRota as number) - (b.ordemRota as number);
+  }
+
+  // Não sequenciadas: na ordem em que foram agendadas.
+  if (a.criadoEm && b.criadoEm && a.criadoEm !== b.criadoEm) {
+    return a.criadoEm < b.criadoEm ? -1 : 1;
   }
 
   const nomeA = a.clienteNome.trim();

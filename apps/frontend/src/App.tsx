@@ -28,6 +28,7 @@ import Separacao from './pages/Separacao';
 import SeparacaoImprimir from './pages/SeparacaoImprimir';
 import { Usuarios } from './pages/Usuarios';
 import Motivos from './pages/Motivos';
+import RegrasSistema from './pages/RegrasSistema';
 import { RotaDoDia } from './pages/RotaDoDia';
 
 const queryClient = new QueryClient({
@@ -170,6 +171,14 @@ export function App(): React.ReactElement {
                 element={
                   <SomenteLogistica>
                     <Motivos />
+                  </SomenteLogistica>
+                }
+              />
+              <Route
+                path="/regras"
+                element={
+                  <SomenteLogistica>
+                    <RegrasSistema />
                   </SomenteLogistica>
                 }
               />

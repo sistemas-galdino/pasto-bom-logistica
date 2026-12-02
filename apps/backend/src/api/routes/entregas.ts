@@ -26,6 +26,10 @@ import { log } from '../../log.js';
 import { exigirLogistica } from '../guards.js';
 import { TransicaoError } from '../../services/erros.js';
 import {
+  cargasDasEntregas,
+  viagensDoCaminhaoNoDia,
+} from '../../services/carga.js';
+import {
   carregarEntrega,
   criarEntrega,
   definirSeparacaoEntrega,
@@ -37,6 +41,7 @@ import {
   reverterEntrega,
   saldoDoPedido,
   transicionarEntrega,
+  trocarViagemDaEntrega,
 } from '../../services/entregas.js';
 
 // ---------------------------------------------------------------------------
@@ -61,6 +66,12 @@ const statusEnum = z.enum([
 
 const DATA_ISO = /^\d{4}-\d{2}-\d{2}$/;
 
+/** Viagem (0029): 1ª…50ª ou "nova". */
+const viagemSchema = z.union([
+  z.number().int().min(1).max(50),
+  z.literal('nova'),
+]);
+
 const criarSchema = z.object({
   pedidoId: z.string().uuid(),
   dataAgendada: z.string().regex(DATA_ISO, 'Use o formato YYYY-MM-DD.'),
@@ -78,8 +89,11 @@ const criarSchema = z.object({
   pesos: z.record(z.string(), z.number().finite().positive()).optional(),
   /** Recado de quem agendou (0027). */
   observacaoAgendamento: z.string().max(1000).optional(),
+  /** O cliente escolheu esta data (0028). */
+  clientePediuData: z.boolean().optional(),
+  /** Viagem escolhida (0029): número, 'nova', ou ausente = a sugestão. */
+  viagem: viagemSchema.optional(),
 });
-
 
 /**
  * Reagendamento: tudo opcional, mas ao menos um campo.
@@ -98,15 +112,20 @@ const reagendarSchema = z
     motoristaId: z.string().uuid().optional(),
     caminhaoId: z.string().uuid().optional(),
     motivo: z.string().trim().min(3).max(500).optional(),
+    /** Motivo da lista (0028); obrigatório quando a data muda. */
+    motivoReagendamento: z.string().trim().min(1).max(120).optional(),
     /** Reenviar o aviso ao cliente. Falso por padrão: ver reagendarEntrega. */
     avisarCliente: z.boolean().optional(),
+    /** Viagem escolhida (0029). */
+    viagem: viagemSchema.optional(),
   })
   .refine(
     (o) =>
       o.dataAgendada !== undefined ||
       o.periodo !== undefined ||
       o.motoristaId !== undefined ||
-      o.caminhaoId !== undefined,
+      o.caminhaoId !== undefined ||
+      o.viagem !== undefined,
     { message: 'Informe ao menos um campo a alterar.' },
   );
 
@@ -118,6 +137,11 @@ const transicaoSchema = z.object({
   entregues: z.record(z.string(), z.number()).optional(),
   restanteRecusado: z.boolean().optional(),
   motivoRecusa: z.string().max(1000).optional(),
+  /** Só com para: 'entregue' (0028): o dia em que o cliente recebeu. */
+  dataEntregaReal: z
+    .string()
+    .regex(DATA_ISO, 'Use o formato YYYY-MM-DD.')
+    .optional(),
 });
 
 const reverterSchema = z.object({ para: statusEnum });
@@ -172,6 +196,13 @@ export async function entregasRoutes(app: FastifyInstance): Promise<void> {
         pedidoId: typeof q.pedidoId === 'string' ? q.pedidoId : undefined,
         naoRealizadoDesde: janelaNaoRealizado(q.naoRealizadoDias),
       });
+      // ?comCarga=1 (tela de Separação, 02/12/2026): em qual carga do
+      // caminhão no dia cada viagem caiu. Opcional porque custa uma leitura a
+      // mais, e só quem agrupa por viagem precisa.
+      if (q.comCarga === '1' || q.comCarga === 'true') {
+        const cargas = await cargasDasEntregas(entregas);
+        for (const e of entregas) e.carga = cargas.get(e.id) ?? null;
+      }
       return reply.send(entregas);
     } catch (err) {
       return responderErro(reply, err, '[GET /entregas]');
@@ -251,6 +282,59 @@ export async function entregasRoutes(app: FastifyInstance): Promise<void> {
     }
   });
 
+  // PATCH /entregas/:id/viagem — troca a viagem (0029). Só logística.
+  app.patch('/entregas/:id/viagem', async (req, reply) => {
+    if (!exigirLogistica(req, reply)) return reply;
+    const { id } = req.params as { id: string };
+    const parsed = z.object({ viagem: viagemSchema }).safeParse(req.body);
+    if (!parsed.success) {
+      return reply.code(400).send({
+        error: 'body_invalido',
+        message: 'Informe a viagem: um número ou "nova".',
+        detalhes: parsed.error.issues,
+      });
+    }
+    try {
+      return reply.send(
+        await trocarViagemDaEntrega({
+          entregaId: id,
+          viagem: parsed.data.viagem,
+        }),
+      );
+    } catch (err) {
+      return responderErro(reply, err, `[PATCH /entregas/${id}/viagem]`);
+    }
+  });
+
+  // GET /viagens?data=&caminhaoId=&ignorar= — as viagens do caminhão no dia,
+  // para o seletor do agendamento (0029).
+  app.get('/viagens', async (req, reply) => {
+    const parsed = z
+      .object({
+        data: z.string().regex(DATA_ISO),
+        caminhaoId: z.string().uuid(),
+        ignorar: z.string().uuid().optional(),
+      })
+      .safeParse(req.query);
+    if (!parsed.success) {
+      return reply.code(400).send({
+        error: 'query_invalida',
+        message: 'Informe data (YYYY-MM-DD) e caminhaoId.',
+      });
+    }
+    try {
+      return reply.send(
+        await viagensDoCaminhaoNoDia(
+          parsed.data.data,
+          parsed.data.caminhaoId,
+          parsed.data.ignorar,
+        ),
+      );
+    } catch (err) {
+      return responderErro(reply, err, '[GET /viagens]');
+    }
+  });
+
   // POST /entregas/:id/transicao
   app.post('/entregas/:id/transicao', async (req, reply) => {
     const { id } = req.params as { id: string };
@@ -272,6 +356,7 @@ export async function entregasRoutes(app: FastifyInstance): Promise<void> {
         entregues: parsed.data.entregues,
         restanteRecusado: parsed.data.restanteRecusado,
         motivoRecusa: parsed.data.motivoRecusa,
+        dataEntregaReal: parsed.data.dataEntregaReal,
         atorUserId: req.usuario?.id ?? undefined,
         atorPapel: req.usuario?.papel,
       });
@@ -437,7 +522,19 @@ export async function entregasRoutes(app: FastifyInstance): Promise<void> {
       // União por id: a viagem em rota de hoje aparece nas duas consultas.
       const porId = new Map(doDia.map((e) => [e.id, e]));
       for (const e of naEstrada) porId.set(e.id, e);
-      return reply.send([...porId.values()]);
+      // A carga de cada viagem (02/12/2026): o motorista vê a rota agrupada
+      // por carga — carrega, sai, entrega, volta. Falha aqui não derruba a
+      // rota: sem a carga a tela mostra a lista simples de antes.
+      const lista = [...porId.values()];
+      try {
+        const cargas = await cargasDasEntregas(lista);
+        for (const e of lista) e.carga = cargas.get(e.id) ?? null;
+      } catch (err) {
+        log.warn(
+          `[GET /minhas-entregas] cargas indisponíveis: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+      return reply.send(lista);
     } catch (err) {
       return responderErro(reply, err, '[GET /minhas-entregas]');
     }

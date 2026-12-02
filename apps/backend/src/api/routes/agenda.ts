@@ -12,6 +12,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 
 import type {
+  AgendaCanceladas,
   AgendaEntrega,
   AgendaLimite,
   AgendaOcupacao,
@@ -23,12 +24,18 @@ import type {
   RotaCidade,
   StatusEntrega,
 } from '@pastobom/shared';
+import { lerReagendamentos, montarCargasDoDia } from '@pastobom/shared';
+import {
+  agruparParadasPorDia,
+  paradasDaJanela,
+  type ParadaDaJanela,
+} from '../../services/carga.js';
 
 import { selecionarEmLotes } from '../../db/lotes.js';
 import { supabase } from '../../db/supabase.js';
 import { log } from '../../log.js';
 import { lerPesosProdutos } from '../../services/carga.js';
-import { pedidosComEntregaParcial } from '../../services/entregas.js';
+import { diaLocal, pedidosComEntregaParcial } from '../../services/entregas.js';
 
 // ---------------------------------------------------------------------------
 // Schemas de validação (zod)
@@ -42,6 +49,9 @@ const dataISO = z
 const querySchema = z.object({
   de: dataISO,
   ate: dataISO,
+  // Natália, 01/12/2026: a agenda abre no que está AGENDADO; "entregues"
+  // mostra o que já foi entregue no período, para todos consultarem.
+  situacao: z.enum(['agendadas', 'entregues']).default('agendadas'),
 });
 
 /** Teto da janela consultável — a tela navega por mês/semana, não por trimestre. */
@@ -94,6 +104,11 @@ interface EntregaAgendaRow {
   ordem_rota: number | string | null;
   /** 0027: recado de quem agendou. */
   observacao_agendamento: string | null;
+  /** Histórico (reagendamentos). */
+  observacoes: string | null;
+  data_entrega_real: string | null;
+  data_entregue: string | null;
+  criado_em: string;
   entrega_itens?:
     | {
         produto_codigo: string | null;
@@ -150,6 +165,7 @@ const SELECT_RESERVA =
 
 const SELECT_AGENDA =
   'id, pedido_id, data_agendada, periodo, motorista_id, caminhao_id, status, ordem_rota, observacao_agendamento, ' +
+  'observacoes, data_entrega_real, data_entregue, criado_em, ' +
   'entrega_itens(produto_codigo, qtd, peso_unit_kg), ' +
   'pedidos(orix_numero, cliente_codigo, cliente_nome, cidade_cliente)';
 
@@ -197,7 +213,7 @@ export async function agendaRoutes(app: FastifyInstance): Promise<void> {
       });
     }
 
-    const { de, ate } = parsed.data;
+    const { de, ate, situacao } = parsed.data;
     const dias = (Date.parse(ate) - Date.parse(de)) / 86_400_000 + 1;
     if (dias < 1 || dias > MAX_DIAS) {
       return reply.code(422).send({
@@ -215,7 +231,10 @@ export async function agendaRoutes(app: FastifyInstance): Promise<void> {
         .gte('data_agendada', de)
         .lte('data_agendada', ate)
         .not('periodo', 'is', null)
-        .in('status', ['agendada', 'em_rota'])
+        .in(
+          'status',
+          situacao === 'entregues' ? ['entregue'] : ['agendada', 'em_rota'],
+        )
         .order('data_agendada', { ascending: true });
 
       if (error) {
@@ -240,20 +259,26 @@ export async function agendaRoutes(app: FastifyInstance): Promise<void> {
         limites,
         rotas,
         parciais,
+        canceladas,
+        paradas,
       ] = await Promise.all([
-          lerFrota(),
-          resolverNomesMotorista(linhas),
-          resolverClientes(linhas),
-          lerPesosProdutos(
-            linhas.flatMap((l) =>
-              (l.entrega_itens ?? []).map((i) => i.produto_codigo ?? ''),
-            ),
+        lerFrota(),
+        resolverNomesMotorista(linhas),
+        resolverClientes(linhas),
+        lerPesosProdutos(
+          linhas.flatMap((l) =>
+            (l.entrega_itens ?? []).map((i) => i.produto_codigo ?? ''),
           ),
-          lerReservas(de, ate),
-          lerLimites(de, ate),
-          lerRotasCidade(),
-          pedidosComEntregaParcial(linhas.map((l) => l.pedido_id)),
-        ]);
+        ),
+        lerReservas(de, ate, situacao === 'entregues'),
+        lerLimites(de, ate),
+        lerRotasCidade(),
+        pedidosComEntregaParcial(linhas.map((l) => l.pedido_id)),
+        lerCanceladas(de, ate),
+        // Todas as paradas da janela (inclusive as já entregues), para montar
+        // as cargas do dia — ver cargas.ts.
+        paradasDaJanela({ de, ate }),
+      ]);
 
       const slots = montarSlots(
         linhas,
@@ -263,12 +288,14 @@ export async function agendaRoutes(app: FastifyInstance): Promise<void> {
         pesos,
         reservas,
         parciais,
+        paradas,
       );
       const resposta: AgendaResposta = {
         slots,
         caminhoes: [...frota.values()].filter((c) => c.ativo),
         limites,
         rotas,
+        canceladas,
       };
       return reply.send(resposta);
     } catch (err) {
@@ -351,6 +378,7 @@ async function resolverNomesMotorista(
 async function lerReservas(
   de: string,
   ate: string,
+  concluidas = false,
 ): Promise<ReservasCarregadas> {
   const vazio: ReservasCarregadas = {
     linhas: [],
@@ -358,13 +386,19 @@ async function lerReservas(
     fornecedores: new Map(),
   };
 
-  const { data, error } = await supabase
+  const base = supabase
     .from('reservas')
     .select(SELECT_RESERVA)
     .gte('data_agendada', de)
     .lte('data_agendada', ate)
-    .eq('status', 'ativa')
-    .order('data_agendada', { ascending: true });
+    .eq('status', 'ativa');
+  // Concluída sai do calendário de agendadas, como a entrega entregue (pedido
+  // da Natália, 01/12/2026), e aparece na visão "Entregues".
+  const { data, error } = await (
+    concluidas
+      ? base.not('concluida_em', 'is', null)
+      : base.is('concluida_em', null)
+  ).order('data_agendada', { ascending: true });
 
   if (error) {
     log.error(`[agenda] Falha ao ler as reservas: ${error.message}`);
@@ -397,6 +431,42 @@ async function lerReservas(
   ]);
 
   return { linhas, motoristas, fornecedores };
+}
+
+/**
+ * Viagens canceladas da janela, contadas por dia e período. Degrada para `[]`:
+ * é um número de apoio no mês, não pode derrubar a agenda.
+ */
+async function lerCanceladas(
+  de: string,
+  ate: string,
+): Promise<AgendaCanceladas[]> {
+  const { data, error } = await supabase
+    .from('entregas')
+    .select('data_agendada, periodo')
+    .eq('status', 'cancelada')
+    .gte('data_agendada', de)
+    .lte('data_agendada', ate)
+    .not('periodo', 'is', null);
+  if (error) {
+    log.error(`[agenda] Falha ao contar as canceladas: ${error.message}`);
+    return [];
+  }
+  const mapa = new Map<string, AgendaCanceladas>();
+  for (const r of (data ?? []) as {
+    data_agendada: string;
+    periodo: PeriodoEntrega;
+  }[]) {
+    const chave = `${r.data_agendada}|${r.periodo}`;
+    const atual = mapa.get(chave) ?? {
+      data: r.data_agendada,
+      periodo: r.periodo,
+      total: 0,
+    };
+    atual.total += 1;
+    mapa.set(chave, atual);
+  }
+  return [...mapa.values()];
 }
 
 /**
@@ -521,7 +591,10 @@ async function resolverClientes(
   if (codigos.length === 0) return new Map();
 
   const { data, error } = await selecionarEmLotes(codigos, (lote) =>
-    supabase.from('clientes').select('codigo, bairro, cidade').in('codigo', lote),
+    supabase
+      .from('clientes')
+      .select('codigo, bairro, cidade')
+      .in('codigo', lote),
   );
 
   if (error) {
@@ -598,6 +671,8 @@ function montarSlots(
   reservas: ReservasCarregadas,
   /** Pedidos com entrega parcial de verdade — a tag amarela (0025). */
   parciais: Set<string>,
+  /** Todas as paradas da janela (vivas e concluídas) — base das cargas. */
+  paradas: ParadaDaJanela[],
 ): AgendaSlot[] {
   interface Acumulador {
     data: string;
@@ -640,6 +715,7 @@ function montarSlots(
       ? (motoristas.get(linha.motorista_id) ?? '')
       : null;
     const peso = pesoDaLinha(linha, pesos);
+    const reag = lerReagendamentos(linha.observacoes);
 
     slot.entregas.push({
       entregaId: linha.id,
@@ -656,6 +732,13 @@ function montarSlots(
       ordemRota: ordemDaParada(linha.ordem_rota),
       pedidoParcial: parciais.has(linha.pedido_id),
       observacaoAgendamento: linha.observacao_agendamento?.trim() || null,
+      reagendada: reag.length > 0,
+      motivoReagendamento: reag.at(-1)?.motivo ?? null,
+      dataEntregaReal:
+        linha.data_entrega_real ??
+        (linha.data_entregue ? diaLocal(linha.data_entregue) : null),
+      criadoEm: linha.criado_em,
+      carga: null,
       status: linha.status,
     });
 
@@ -669,6 +752,7 @@ function montarSlots(
       motoristaId: null,
       motoristaNome: null,
       entregas: 0,
+      cargas: [],
     };
     uso.usadoKg = Math.round((uso.usadoKg + peso.agregadoKg) * 1000) / 1000;
     uso.entregas += 1;
@@ -723,6 +807,7 @@ function montarSlots(
       motoristaId: null,
       motoristaNome: null,
       entregas: 0,
+      cargas: [],
     };
     uso.usadoKg =
       Math.round((uso.usadoKg + (pesoPrevistoKg ?? 0)) * 1000) / 1000;
@@ -733,6 +818,50 @@ function montarSlots(
       uso.motoristaNome = motoristaNome;
     }
     slot.ocupacao.set(r.caminhao_id, uso);
+  }
+
+  // Terceira passada: as CARGAS (02/12/2026). Por caminhão e por DIA, sobre
+  // TODAS as paradas da janela — inclusive as já entregues, que continuam
+  // ocupando a carga em que foram (senão a 2ª carga viraria "1ª" quando a 1ª
+  // terminasse). A regra mora em @pastobom/shared (cargas.ts), a mesma do
+  // servidor ao agendar.
+  const cargaDaEntrega = new Map<string, number>();
+  for (const [chave, lista] of agruparParadasPorDia(paradas)) {
+    const [data, caminhaoId] = chave.split('|') as [string, string];
+    const caminhao = frota.get(caminhaoId);
+    const cargas = montarCargasDoDia(lista, caminhao?.capacidadeKg ?? 0);
+    const periodoDe = new Map(lista.map((pp) => [pp.id, pp.periodo]));
+    for (const c of cargas) {
+      for (const id of c.ids) cargaDaEntrega.set(id, c.numero);
+      // A carga aparece em cada turno onde tem parada, com o peso TOTAL dela
+      // (a barra é da carga). A ocupação é criada se faltar: o caminhão cujas
+      // viagens do turno já foram todas entregues não tem card, mas a viagem
+      // dele CONTA no dia (é o que a faixa de vagas lê).
+      for (const periodo of c.periodos) {
+        const slot = pegarSlot(data, periodo);
+        const uso: AgendaOcupacao = slot.ocupacao.get(caminhaoId) ?? {
+          caminhaoId,
+          caminhaoNome: caminhao?.nome ?? '',
+          capacidadeKg: caminhao?.capacidadeKg ?? 0,
+          usadoKg: 0,
+          motoristaId: null,
+          motoristaNome: null,
+          entregas: 0,
+          cargas: [],
+        };
+        uso.cargas.push({
+          numero: c.numero,
+          pesoKg: c.pesoKg,
+          pesoPendente: c.pesoPendente,
+          entregas: c.ids.filter((id) => periodoDe.get(id) === periodo).length,
+        });
+        slot.ocupacao.set(caminhaoId, uso);
+      }
+    }
+  }
+  for (const slot of porSlot.values()) {
+    for (const e of slot.entregas)
+      e.carga = cargaDaEntrega.get(e.entregaId) ?? null;
   }
 
   return [...porSlot.values()]

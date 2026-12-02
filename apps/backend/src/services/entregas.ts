@@ -30,6 +30,7 @@ import {
   type Entrega,
   type DestinoEntrega,
   type EntregaItem,
+  type EscolhaViagem,
   type LinhaItemEntrega,
   type PapelUsuario,
   type PeriodoEntrega,
@@ -69,6 +70,14 @@ interface EntregaRow {
   /** Ordem da parada no dia do motorista (0022); null = não sequenciada. */
   ordem_rota: number | string | null;
   data_entregue: string | null;
+  /** 0028 (OTIF): a data combinada; null só em linha anterior à migração. */
+  data_prometida: string | null;
+  /** 0028 (OTIF): o dia em que o cliente recebeu. */
+  data_entrega_real: string | null;
+  /** 0028: o cliente escolheu esta data. */
+  cliente_pediu_data: boolean | null;
+  /** 0029: viagem escolhida no agendamento. */
+  viagem_numero: number | string | null;
   motivo_nao_entrega: string | null;
   observacoes: string | null;
   /** 0027: recado de quem agendou. */
@@ -107,12 +116,30 @@ interface PedidoDaEntregaRow {
 
 const COLUNAS_ENTREGA =
   'id, pedido_id, status, data_agendada, periodo, motorista_id, caminhao_id, ' +
-  'propriedade_codigo, ordem_rota, data_entregue, motivo_nao_entrega, ' +
+  'propriedade_codigo, ordem_rota, data_entregue, data_prometida, data_entrega_real, ' +
+  'cliente_pediu_data, motivo_nao_entrega, viagem_numero, ' +
   'observacoes, observacao_agendamento, encerra_saldo, origem_entrega_id, criado_em, atualizado_em';
 
 const COLUNAS_ENTREGA_ITEM =
   'id, entrega_id, produto_codigo, nome_produto, qtd, qtd_entregue, separado, ' +
   'separado_em, peso_unit_kg';
+
+/**
+ * O dia (yyyy-mm-dd) de um instante, no fuso da OPERAÇÃO — não no do servidor.
+ * Uma baixa às 22h de Botelhos já é amanhã em UTC; contar o dia errado jogaria
+ * a entrega para fora do prazo no OTIF.
+ */
+const FORMATO_DIA_OPERACAO = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'America/Sao_Paulo',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+export function diaLocal(instante: string | Date): string {
+  return FORMATO_DIA_OPERACAO.format(
+    typeof instante === 'string' ? new Date(instante) : instante,
+  );
+}
 
 /** Quantidade declarada, ou null. Lixo numérico cai para "não declarado". */
 function qtdOuNulo(v: number | string | null | undefined): number | null {
@@ -487,6 +514,15 @@ async function montarEntregas(
       propriedadeCodigo: l.propriedade_codigo,
       ordemRota: ordemOuNulo(l.ordem_rota),
       dataEntregue: l.data_entregue,
+      dataPrometida: l.data_prometida ?? l.data_agendada,
+      dataEntregaReal:
+        l.data_entrega_real ??
+        (l.data_entregue ? diaLocal(l.data_entregue) : null),
+      clientePediuData: l.cliente_pediu_data === true,
+      viagemNumero:
+        l.viagem_numero === null || l.viagem_numero === undefined
+          ? null
+          : Number(l.viagem_numero) || null,
       motivoNaoEntrega: l.motivo_nao_entrega,
       observacoes: l.observacoes,
       observacaoAgendamento: l.observacao_agendamento?.trim() || null,
@@ -635,6 +671,10 @@ export interface CriarEntregaArgs {
   pesos?: Record<string, number>;
   /** Recado de quem agendou (0027). Vazio = sem observação. */
   observacaoAgendamento?: string;
+  /** O cliente escolheu esta data (0028): a espera não conta como demora nossa. */
+  clientePediuData?: boolean;
+  /** Viagem escolhida (0029): número, 'nova', ou ausente = a sugestão. */
+  viagem?: EscolhaViagem;
   atorUserId?: string;
 }
 
@@ -661,6 +701,8 @@ export async function criarEntrega(args: CriarEntregaArgs): Promise<Entrega> {
     quantidades,
     pesos: pesosInformados,
     observacaoAgendamento,
+    clientePediuData,
+    viagem,
     atorUserId,
   } = args;
 
@@ -786,11 +828,15 @@ export async function criarEntrega(args: CriarEntregaArgs): Promise<Entrega> {
   // 4) Travas de slot: reserva, teto de entregas do dia e os pares
   //    motorista/caminhão. A tonelagem NÃO está mais aqui — virou sinal.
   await carregarCaminhao(caminhaoId); // 422 se inválido/inativo
-  await validarCargaDoAgendamento({
+  const viagemNumero = await validarCargaDoAgendamento({
     data: dataAgendada,
     periodo,
     motoristaId,
     caminhaoId,
+    // O peso desta viagem decide em qual carga ela cai (02/12/2026).
+    parada: {
+      pesoKg: linhas.reduce((s, l) => s + l.qtd * (l.pesoUnitKg ?? 0), 0),
+    },
   });
 
   // 5) Guarda o peso digitado NO CADASTRO, para sugerir no próximo pedido.
@@ -822,6 +868,10 @@ export async function criarEntrega(args: CriarEntregaArgs): Promise<Entrega> {
       caminhao_id: caminhaoId,
       propriedade_codigo: propriedadeCodigo ?? null,
       observacao_agendamento: observacaoAgendamento?.trim() || null,
+      // OTIF (0028): a promessa ao cliente nasce igual à data agendada.
+      data_prometida: dataAgendada,
+      cliente_pediu_data: clientePediuData === true,
+      viagem_numero: viagemNumero,
     })
     .select('id')
     .single<{ id: string }>();
@@ -879,10 +929,18 @@ export interface ReagendarEntregaArgs {
   periodo?: PeriodoEntrega;
   motoristaId?: string;
   caminhaoId?: string;
-  /** Registrado na auditoria e no histórico da viagem. */
+  /** Detalhe livre, registrado no histórico da viagem. */
   motivo?: string;
+  /**
+   * Motivo da LISTA (0028), pela descrição. Obrigatório quando a DATA muda: é
+   * ele que decide se a promessa ao cliente acompanha a data nova (motivo que
+   * não penaliza) ou se fica a antiga e a entrega conta como atraso no OTIF.
+   */
+  motivoReagendamento?: string;
   /** Reenvia o template de agendamento ao cliente. Só quando a DATA mudou. */
   avisarCliente?: boolean;
+  /** Viagem escolhida (0029); ausente = mantém a atual (mesmo dia/caminhão). */
+  viagem?: EscolhaViagem;
   atorUserId?: string;
 }
 
@@ -922,7 +980,9 @@ export async function reagendarEntrega(
     motoristaId,
     caminhaoId,
     motivo,
+    motivoReagendamento,
     avisarCliente = false,
+    viagem,
     atorUserId,
   } = args;
 
@@ -965,16 +1025,51 @@ export async function reagendarEntrega(
   // `entregaId` aqui é o que faz a viagem não competir consigo mesma pela
   // ocupação do slot — sem ele, trocar só o motorista no mesmo slot faria a
   // própria carga contar duas vezes.
-  await validarCargaDoAgendamento({
+  // A ordem de parada sobrevive só quando dia e motorista ficam (ver o patch
+  // mais abaixo). criadoEm é sempre o original: é o que a agenda usa para
+  // montar as cargas, e a conta aqui tem de ser a mesma da tela.
+  const mantemOrdem =
+    novaData === entrega.dataAgendada && novoMotorista === entrega.motoristaId;
+  const viagemNumero = await validarCargaDoAgendamento({
     entregaId,
     data: novaData,
     periodo: novoPeriodo,
     motoristaId: novoMotorista,
     caminhaoId: novoCaminhao,
+    parada: {
+      pesoKg: entrega.itens.some((i) => i.pesoUnitKg === null)
+        ? null
+        : entrega.itens.reduce((s, i) => s + i.qtd * (i.pesoUnitKg ?? 0), 0),
+      criadoEm: entrega.criadoEm,
+      ordemRota: mantemOrdem ? entrega.ordemRota : null,
+      // 0029: escolhida no reagendamento; sem escolha, fica na MESMA viagem
+      // quando dia e caminhão não mudam, senão vai para a sugestão.
+      escolha:
+        viagem ??
+        (novaData === entrega.dataAgendada &&
+        novoCaminhao === entrega.caminhaoId
+          ? entrega.viagemNumero
+          : null),
+    },
   });
 
   const mudouData =
     novaData !== entrega.dataAgendada || novoPeriodo !== entrega.periodo;
+
+  // OTIF (0028): mudou o DIA, tem de dizer por quê — a lista decide se a
+  // promessa ao cliente acompanha. Trocar só o período, o motorista ou o
+  // caminhão não mexe no prazo e dispensa o motivo.
+  const mudouDia = novaData !== entrega.dataAgendada;
+  const motivoLista = motivoReagendamento?.trim()
+    ? await carregarMotivoReagendamento(motivoReagendamento.trim())
+    : null;
+  if (mudouDia && !motivoLista) {
+    throw new TransicaoError(
+      422,
+      'motivo_obrigatorio',
+      'Escolha o motivo do reagendamento.',
+    );
+  }
 
   const agora = new Date().toISOString();
   const patch: Record<string, unknown> = {
@@ -982,13 +1077,23 @@ export async function reagendarEntrega(
     periodo: novoPeriodo,
     motorista_id: novoMotorista,
     caminhao_id: novoCaminhao,
+    viagem_numero: viagemNumero,
     atualizado_em: agora,
     observacoes: historicoReagendamento(entrega, {
       novaData,
       novoPeriodo,
-      motivo,
+      motivo: [motivoLista?.descricao, motivo?.trim()]
+        .filter(Boolean)
+        .join(': '),
     }),
   };
+  // Motivo que não penaliza (o cliente pediu, chuva): a promessa passa a ser
+  // a data nova, e a espera deixa de ser contada como demora nossa no tempo de
+  // atendimento. Motivo nosso: a promessa fica onde estava.
+  if (mudouDia && motivoLista && !motivoLista.penaliza) {
+    patch.data_prometida = novaData;
+    patch.cliente_pediu_data = true;
+  }
   // A ordem da parada é do DIA DO MOTORISTA (0022). Mudou o dia ou o motorista,
   // o número antigo não significa nada no destino — e, desde que a logística
   // arrasta e o dia inteiro é numerado 1..N, chegaria lá como "Parada 4" à
@@ -1033,6 +1138,37 @@ export async function reagendarEntrega(
   }
 
   return atualizada;
+}
+
+/** Motivo de reagendamento ATIVO pela descrição (sem diferenciar maiúsculas); 422 se não existir. */
+async function carregarMotivoReagendamento(
+  descricao: string,
+): Promise<{ descricao: string; penaliza: boolean }> {
+  const { data, error } = await supabase
+    .from('motivos_reagendamento')
+    .select('descricao, penaliza')
+    .eq('ativo', true)
+    .ilike(
+      'descricao',
+      descricao.replace(/[%_\\]/g, (c) => `\\${c}`),
+    );
+  if (error) {
+    throw new TransicaoError(
+      500,
+      'erro_banco',
+      `Falha ao ler os motivos de reagendamento: ${error.message}`,
+    );
+  }
+  const motivo = (data ?? [])[0] as
+    { descricao: string; penaliza: boolean } | undefined;
+  if (!motivo) {
+    throw new TransicaoError(
+      422,
+      'motivo_invalido',
+      'Escolha um motivo de reagendamento da lista.',
+    );
+  }
+  return { descricao: motivo.descricao, penaliza: motivo.penaliza === true };
 }
 
 /** Linha de histórico do reagendamento, anexada a `entregas.observacoes`. */
@@ -1089,6 +1225,11 @@ export interface TransicionarEntregaArgs {
   restanteRecusado?: boolean;
   /** Motivo do card do restante recusado; default 'Cliente recusou o restante'. */
   motivoRecusa?: string;
+  /**
+   * Só em para==='entregue' (0028): o dia em que o cliente recebeu, quando a
+   * baixa é dada depois. Ausente = hoje. O motorista sempre grava hoje.
+   */
+  dataEntregaReal?: string;
   atorUserId?: string;
   atorPapel?: AtorPapel;
 }
@@ -1107,6 +1248,7 @@ export async function transicionarEntrega(
     entregues,
     restanteRecusado,
     motivoRecusa,
+    dataEntregaReal,
     atorUserId,
     atorPapel,
   } = args;
@@ -1202,6 +1344,11 @@ export async function transicionarEntrega(
   const patch: Record<string, unknown> = { status: para, atualizado_em: agora };
   if (para === 'entregue') {
     patch.data_entregue = agora;
+    patch.data_entrega_real = diaDaEntregaReal(
+      entrega,
+      dataEntregaReal,
+      atorPapel,
+    );
     // ANEXA, não substitui: `observacoes` guarda também o histórico de
     // reagendamento ("Reagendada de…"), que não tem outra cópia.
     if (observacao) {
@@ -1365,7 +1512,10 @@ export async function reverterEntrega(args: {
   // `observacoes` fica: além da nota da conclusão, ela guarda o histórico de
   // reagendamento ("de 12/08 manhã para 14/08 tarde"), e apagar isso para
   // desfazer um clique seria perder informação que não tem outra cópia.
-  if (de === 'entregue') patch.data_entregue = null;
+  if (de === 'entregue') {
+    patch.data_entregue = null;
+    patch.data_entrega_real = null;
+  }
   // O número da parada de um nao_realizado é velho: o arrasto só renumera
   // agendada/em rota, então ele colidiria com o de outra parada do dia. Volta
   // sem número, no fim da fila das não sequenciadas.
@@ -1476,6 +1626,10 @@ async function criarRestanteRecusado(args: {
       origem_entrega_id: origem.id,
       // O recado de quem agendou vale para a mesma visita: segue no card.
       observacao_agendamento: origem.observacaoAgendamento,
+      // Mesma visita, mesma promessa (0028). Fica fora do OTIF de qualquer
+      // jeito (encerra_saldo), mas não nasce sem data.
+      data_prometida: origem.dataPrometida,
+      cliente_pediu_data: origem.clientePediuData,
     })
     .select('id')
     .single<{ id: string }>();
@@ -1580,7 +1734,8 @@ async function exigirSaldoParaReverter(entrega: Entrega): Promise<void> {
       entrega.status === 'entregue' ? (item.qtdEntregue ?? item.qtd) : 0;
     const vaiTomar = item.qtd - consomeHoje;
     const disponivel =
-      (livre.get(item.produtoCodigo) ?? 0) + (irmas.get(item.produtoCodigo) ?? 0);
+      (livre.get(item.produtoCodigo) ?? 0) +
+      (irmas.get(item.produtoCodigo) ?? 0);
     // Tolerância de arredondamento: o saldo é somado na 3ª casa.
     return vaiTomar - disponivel > 0.0005;
   });
@@ -1619,7 +1774,10 @@ async function itensDoRestanteRecusado(
     entrega_itens: { produto_codigo: string; qtd: number | string }[] | null;
   }[]) {
     for (const i of e.entrega_itens ?? []) {
-      mapa.set(i.produto_codigo, (mapa.get(i.produto_codigo) ?? 0) + num(i.qtd));
+      mapa.set(
+        i.produto_codigo,
+        (mapa.get(i.produto_codigo) ?? 0) + num(i.qtd),
+      );
     }
   }
   return mapa;
@@ -1734,6 +1892,35 @@ function exigirViagemDoMotorista(
       'Você não é o motorista desta entrega.',
     );
   }
+}
+
+/**
+ * O dia em que o cliente recebeu (0028). O motorista conclui na estrada: é
+ * hoje, sem escolha. A logística pode dar baixa depois e informar o dia certo —
+ * não no futuro, e não antes de a viagem existir.
+ */
+function diaDaEntregaReal(
+  entrega: Entrega,
+  informado: string | undefined,
+  atorPapel: AtorPapel | undefined,
+): string {
+  const hoje = diaLocal(new Date());
+  if (!informado || atorPapel === 'motorista') return hoje;
+  if (informado > hoje) {
+    throw new TransicaoError(
+      422,
+      'data_invalida',
+      'A data da entrega não pode ser no futuro.',
+    );
+  }
+  if (informado < diaLocal(entrega.criadoEm)) {
+    throw new TransicaoError(
+      422,
+      'data_invalida',
+      'A data da entrega não pode ser anterior ao agendamento da viagem.',
+    );
+  }
+  return informado;
 }
 
 /**
@@ -1985,13 +2172,15 @@ export async function reordenarParadas(
     );
   }
 
-  const paradas = ((linhas ?? []) as unknown as {
-    id: string;
-    status: StatusEntrega;
-    ordem_rota: number | string | null;
-    periodo: PeriodoEntrega | null;
-    pedidos: { cliente_nome: string | null } | null;
-  }[]).map((l) => ({
+  const paradas = (
+    (linhas ?? []) as unknown as {
+      id: string;
+      status: StatusEntrega;
+      ordem_rota: number | string | null;
+      periodo: PeriodoEntrega | null;
+      pedidos: { cliente_nome: string | null } | null;
+    }[]
+  ).map((l) => ({
     id: l.id,
     status: l.status,
     ordemRota: ordemOuNulo(l.ordem_rota),
@@ -2035,4 +2224,61 @@ export async function reordenarParadas(
   }
 
   return [...r.ordem.entries()].map(([id, ordemRota]) => ({ id, ordemRota }));
+}
+
+// ---------------------------------------------------------------------------
+// Trocar de viagem (0029)
+// ---------------------------------------------------------------------------
+
+/**
+ * Põe uma viagem AGENDADA em outra viagem do mesmo caminhão no mesmo dia (ou
+ * numa nova). Só a logística (a rota garante). As mesmas recusas do agendar:
+ * viagem que já saiu e viagem nova além do limite; a tonelada só avisa.
+ */
+export async function trocarViagemDaEntrega(args: {
+  entregaId: string;
+  viagem: EscolhaViagem;
+}): Promise<Entrega> {
+  const entrega = await carregarEntrega(args.entregaId);
+  if (entrega.status !== 'agendada') {
+    throw new TransicaoError(
+      409,
+      'transicao_invalida',
+      'Só dá para trocar de viagem um pedido agendado (que ainda não saiu).',
+    );
+  }
+  if (!entrega.caminhaoId || !entrega.periodo || !entrega.motoristaId) {
+    throw new TransicaoError(
+      422,
+      'sem_caminhao',
+      'Esta viagem não tem caminhão, motorista ou período. Reagende antes.',
+    );
+  }
+  const numero = await validarCargaDoAgendamento({
+    entregaId: entrega.id,
+    data: entrega.dataAgendada,
+    periodo: entrega.periodo,
+    motoristaId: entrega.motoristaId,
+    caminhaoId: entrega.caminhaoId,
+    parada: {
+      pesoKg: entrega.itens.some((i) => i.pesoUnitKg === null)
+        ? null
+        : entrega.itens.reduce((s, i) => s + i.qtd * (i.pesoUnitKg ?? 0), 0),
+      criadoEm: entrega.criadoEm,
+      ordemRota: entrega.ordemRota,
+      escolha: args.viagem,
+    },
+  });
+  const { error } = await supabase
+    .from('entregas')
+    .update({ viagem_numero: numero, atualizado_em: new Date().toISOString() })
+    .eq('id', entrega.id);
+  if (error) {
+    throw new TransicaoError(
+      500,
+      'erro_banco',
+      `Falha ao trocar de viagem: ${error.message}`,
+    );
+  }
+  return carregarEntrega(entrega.id);
 }

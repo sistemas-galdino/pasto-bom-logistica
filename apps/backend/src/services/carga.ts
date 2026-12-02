@@ -18,8 +18,15 @@
 // O campo `peso` da API do Órix é inutilizável — ver packages/shared/src/peso.ts.
 
 import {
-  avaliarLimiteEntregas,
+  avaliarViagensDoDia,
+  limiteVigente,
+  montarCargasDoDia,
+  type ViagensDoDia,
   pesoDoNomeProduto,
+  type CargaDaEntrega,
+  type EscolhaViagem,
+  type ParadaCarga,
+  type StatusEntrega,
   type ItemPedido,
   type LimiteCaminhao,
   type OrigemPeso,
@@ -507,7 +514,19 @@ export async function validarCargaDoAgendamento(args: {
   caminhaoId: string;
   /** Reserva que pede o caminhão inteiro no período (`bloqueia_caminhao`). */
   exigeExclusividade?: boolean;
-}): Promise<void> {
+  /**
+   * A parada que está entrando (02/12/2026): o peso dela e o lugar na
+   * sequência decidem se ela cabe numa carga aberta ou abre viagem nova.
+   * Sem `criadoEm` ela entra no fim do turno (é o agendamento novo).
+   */
+  parada?: {
+    pesoKg: number | null;
+    criadoEm?: string;
+    ordemRota?: number | null;
+    /** Viagem escolhida (0029): número, 'nova' ou null = sugestão. */
+    escolha?: EscolhaViagem;
+  };
+}): Promise<number | null> {
   const {
     entregaId,
     reservaId,
@@ -517,6 +536,7 @@ export async function validarCargaDoAgendamento(args: {
     motoristaId,
     caminhaoId,
     exigeExclusividade = false,
+    parada,
   } = args;
 
   const caminhao = await carregarCaminhao(caminhaoId);
@@ -564,29 +584,56 @@ export async function validarCargaDoAgendamento(args: {
   //    RESERVA não passa por aqui: o teto é de entregas a cliente, e a reserva
   //    já bloqueia pela trava 1. Por isso `contarEntregasNoDia` continua
   //    olhando só a tabela `entregas`.
-  const limites =
-    alvo === 'entrega' ? await lerLimitesDoCaminhao(caminhaoId) : [];
-  if (limites.length > 0) {
-    const jaNoDia = await contarEntregasNoDia(data, caminhaoId, entregaId);
-    const veredicto = avaliarLimiteEntregas({
+  //    DESDE 02/12/2026 O LIMITE CONTA VIAGENS (CARGAS), NÃO PEDIDOS. Os
+  //    pedidos do caminhão no dia são montados em cargas pela sequência dos
+  //    agendamentos (@pastobom/shared, cargas.ts); um pedido que cabe numa
+  //    carga aberta sempre entra, e só se recusa o que abriria viagem além do
+  //    limite. Natália: "mantenha a regra de slot por caminhão, mas que ele
+  //    considere a quantidade de viagens do dia".
+  //    0029: a VIAGEM é escolhida no agendamento. Aqui sai o número que a
+  //    parada vai gravar, e as duas recusas: viagem que já saiu em rota, e
+  //    viagem nova além do limite do dia. Passar da tonelada NÃO recusa.
+  let numeroViagem: number | null = null;
+  if (alvo === 'entrega') {
+    const [limites, existentes] = await Promise.all([
+      lerLimitesDoCaminhao(caminhaoId),
+      paradasDoCaminhaoNoDia(data, caminhaoId, entregaId),
+    ]);
+    const veredicto = avaliarViagensDoDia({
+      existentes,
+      nova: {
+        id: entregaId ?? '__nova__',
+        periodo,
+        pesoKg: parada?.pesoKg ?? null,
+        ordemRota: parada?.ordemRota ?? null,
+        criadoEm: parada?.criadoEm ?? new Date().toISOString(),
+      },
+      escolha: parada?.escolha ?? null,
+      capacidadeKg: caminhao.capacidadeKg,
       limites,
       data,
-      entregasNoDia: jaNoDia,
     });
-    if (!veredicto.cabe) {
+    if (veredicto.motivo === 'viagem_saiu') {
+      throw new TransicaoError(
+        422,
+        'viagem_saiu',
+        `A ${veredicto.numero}ª viagem do ${caminhao.nome} já saiu em rota e não recebe pedido novo. Escolha outra viagem ou uma nova.`,
+      );
+    }
+    if (veredicto.motivo === 'limite') {
+      const n = veredicto.viagensAntes;
       throw new TransicaoError(
         422,
         'limite_entregas_excedido',
-        `O ${caminhao.nome} já tem ${veredicto.entregasNoDia} ${
-          veredicto.entregasNoDia === 1 ? 'entrega' : 'entregas'
-        } neste dia e o limite configurado é ${veredicto.maxEntregasDia} por dia. Escolha outro caminhão ou outro dia.`,
+        `O ${caminhao.nome} já tem ${n} ${n === 1 ? 'viagem' : 'viagens'} neste dia e o limite configurado é ${veredicto.maxViagensDia} por dia. Coloque o pedido numa viagem que já existe, ou escolha outro caminhão ou outro dia.`,
       );
     }
+    numeroViagem = veredicto.numero;
   }
 
   // Sem motorista escolhido (só reserva chega aqui assim), as duas travas de
   // motorista não têm o que comparar.
-  if (motoristaId === null) return;
+  if (motoristaId === null) return numeroViagem;
 
   // 4) O caminhão já está com OUTRO motorista neste período?
   const outrosMotoristas = [...(noCaminhao?.motoristaIds ?? [])].filter(
@@ -615,6 +662,7 @@ export async function validarCargaDoAgendamento(args: {
       );
     }
   }
+  return numeroViagem;
 }
 
 /**
@@ -663,33 +711,227 @@ export async function lerLimitesDoCaminhao(
   }));
 }
 
+/** Situações que contam na montagem das cargas: só a cancelada fica fora. */
+const STATUS_DA_CARGA = [
+  'agendada',
+  'em_rota',
+  'entregue',
+  'nao_realizado',
+] as const;
+
+/** Uma parada com o dia e o caminhão — insumo de `montarCargasDoDia`. */
+export interface ParadaDaJanela extends ParadaCarga {
+  data: string;
+  caminhaoId: string;
+}
+
 /**
- * Quantas entregas vivas o caminhão tem NESSE DIA, somando manhã e tarde.
+ * As paradas dos caminhões numa janela de datas, com o peso de cada uma, para
+ * montar as cargas (cargas.ts no shared). Uma consulta só, para a agenda não
+ * fazer uma por dia × caminhão.
  *
- * `ignorarEntregaId` existe pelo mesmo motivo do `ocupacaoDoSlot`: reagendar
- * dentro do mesmo dia não pode fazer a viagem competir consigo mesma.
+ * Entram as ENTREGUES e as NÃO REALIZADAS do dia, além das vivas: a viagem
+ * aconteceu, e tirá-la renumeraria as cargas e devolveria a vaga do dia.
+ *
+ * Peso: o congelado da viagem (0019) manda; o cadastro é o fallback. Sem
+ * nenhum dos dois a parada fica com peso null (conta 0, carga "peso pendente").
  */
-async function contarEntregasNoDia(
-  data: string,
-  caminhaoId: string,
-  ignorarEntregaId?: string,
-): Promise<number> {
-  const { data: linhas, error } = await supabase
+export async function paradasDaJanela(args: {
+  de: string;
+  ate: string;
+  caminhaoId?: string;
+  ignorarEntregaId?: string;
+}): Promise<ParadaDaJanela[]> {
+  let consulta = supabase
     .from('entregas')
-    .select('id')
-    .eq('data_agendada', data)
-    .eq('caminhao_id', caminhaoId)
-    .in('status', ['agendada', 'em_rota']);
+    .select(
+      'id, data_agendada, caminhao_id, periodo, status, ordem_rota, criado_em, viagem_numero, entrega_itens(produto_codigo, qtd, peso_unit_kg)',
+    )
+    .gte('data_agendada', args.de)
+    .lte('data_agendada', args.ate)
+    .in('status', [...STATUS_DA_CARGA])
+    .not('periodo', 'is', null)
+    .not('caminhao_id', 'is', null)
+    // O card do restante recusado é contabilidade da viagem de origem, não viagem.
+    .eq('encerra_saldo', false);
+  if (args.caminhaoId) consulta = consulta.eq('caminhao_id', args.caminhaoId);
+  const { data: linhas, error } = await consulta;
 
   if (error) {
     throw new TransicaoError(
       500,
       'erro_banco',
-      `Falha ao contar as entregas do dia: ${error.message}`,
+      `Falha ao ler as viagens do dia: ${error.message}`,
     );
   }
 
-  return (linhas ?? []).filter((l) => l.id !== ignorarEntregaId).length;
+  type Linha = {
+    id: string;
+    data_agendada: string;
+    caminhao_id: string;
+    periodo: PeriodoEntrega;
+    status: StatusEntrega;
+    ordem_rota: number | string | null;
+    criado_em: string;
+    viagem_numero: number | string | null;
+    entrega_itens:
+      | {
+          produto_codigo: string | null;
+          qtd: number | string | null;
+          peso_unit_kg: number | string | null;
+        }[]
+      | null;
+  };
+  const vivas = ((linhas ?? []) as unknown as Linha[]).filter(
+    (l) => l.id !== args.ignorarEntregaId,
+  );
+  const pesos = await lerPesosProdutos(
+    vivas.flatMap((l) =>
+      (l.entrega_itens ?? []).map((i) => i.produto_codigo ?? ''),
+    ),
+  );
+
+  return vivas.map((l) => {
+    let kg = 0;
+    let pendente = false;
+    for (const i of l.entrega_itens ?? []) {
+      const congelado = i.peso_unit_kg === null ? NaN : Number(i.peso_unit_kg);
+      const unit = Number.isFinite(congelado)
+        ? congelado
+        : pesos.get(i.produto_codigo ?? '');
+      if (unit === undefined) {
+        pendente = true;
+        continue;
+      }
+      kg += unit * (Number(i.qtd) || 0);
+    }
+    const ordem = l.ordem_rota === null ? null : Number(l.ordem_rota);
+    return {
+      id: l.id,
+      data: l.data_agendada,
+      caminhaoId: l.caminhao_id,
+      periodo: l.periodo,
+      status: l.status,
+      pesoKg: pendente ? null : kg,
+      ordemRota: ordem !== null && Number.isFinite(ordem) ? ordem : null,
+      criadoEm: l.criado_em,
+      viagem: l.viagem_numero === null ? null : Number(l.viagem_numero) || null,
+    };
+  });
+}
+
+/** As paradas do caminhão NESSE DIA (ver `paradasDaJanela`). */
+export async function paradasDoCaminhaoNoDia(
+  data: string,
+  caminhaoId: string,
+  ignorarEntregaId?: string,
+): Promise<ParadaCarga[]> {
+  return paradasDaJanela({ de: data, ate: data, caminhaoId, ignorarEntregaId });
+}
+
+/**
+ * As viagens do caminhão no dia, para o seletor do agendamento (0029): peso,
+ * quantos pedidos, se já saiu, e o limite do dia. `ignorar` tira a própria
+ * viagem quando é reagendamento/troca.
+ */
+export async function viagensDoCaminhaoNoDia(
+  data: string,
+  caminhaoId: string,
+  ignorar?: string,
+): Promise<ViagensDoDia> {
+  const [caminhao, paradas, limites] = await Promise.all([
+    carregarCaminhao(caminhaoId),
+    paradasDoCaminhaoNoDia(data, caminhaoId, ignorar),
+    lerLimitesDoCaminhao(caminhaoId),
+  ]);
+  const cargas = montarCargasDoDia(paradas, caminhao.capacidadeKg);
+  return {
+    capacidadeKg: caminhao.capacidadeKg,
+    maxViagensDia: limiteVigente(limites, data)?.maxEntregasDia ?? null,
+    viagens: cargas.map((c) => ({
+      numero: c.numero,
+      pesoKg: c.pesoKg,
+      pesoPendente: c.pesoPendente,
+      pedidos: c.ids.length,
+      saiu: c.saiu,
+      periodos: c.periodos,
+    })),
+  };
+}
+
+/** Agrupa paradas por "data|caminhão". */
+export function agruparParadasPorDia(
+  paradas: readonly ParadaDaJanela[],
+): Map<string, ParadaDaJanela[]> {
+  const mapa = new Map<string, ParadaDaJanela[]>();
+  for (const p of paradas) {
+    const chave = `${p.data}|${p.caminhaoId}`;
+    const lista = mapa.get(chave) ?? [];
+    lista.push(p);
+    mapa.set(chave, lista);
+  }
+  return mapa;
+}
+
+/**
+ * A carga de cada entrega informada (app do motorista, tela de Separação).
+ * Uma leitura só das paradas da janela de datas envolvida, e a frota inteira
+ * para as capacidades.
+ */
+export async function cargasDasEntregas(
+  entregas: readonly {
+    id: string;
+    dataAgendada: string;
+    caminhaoId: string | null;
+    periodo: PeriodoEntrega | null;
+  }[],
+): Promise<Map<string, CargaDaEntrega>> {
+  const resultado = new Map<string, CargaDaEntrega>();
+  const comCaminhao = entregas.filter(
+    (e) => e.caminhaoId && e.periodo && e.dataAgendada,
+  );
+  if (comCaminhao.length === 0) return resultado;
+  const datas = comCaminhao.map((e) => e.dataAgendada).sort();
+  const [paradas, frota] = await Promise.all([
+    paradasDaJanela({
+      de: datas[0] as string,
+      ate: datas[datas.length - 1] as string,
+    }),
+    supabase.from('caminhoes').select('id, capacidade_kg'),
+  ]);
+  if (frota.error) {
+    throw new TransicaoError(
+      500,
+      'erro_banco',
+      `Falha ao ler a frota: ${frota.error.message}`,
+    );
+  }
+  const capacidade = new Map(
+    (frota.data ?? []).map((c) => [
+      c.id as string,
+      Number(c.capacidade_kg) || 0,
+    ]),
+  );
+  const pedidas = new Set(
+    comCaminhao.map((e) => `${e.dataAgendada}|${e.caminhaoId}`),
+  );
+  for (const [chave, lista] of agruparParadasPorDia(paradas)) {
+    if (!pedidas.has(chave)) continue;
+    const caminhaoId = chave.split('|')[1] as string;
+    const capacidadeKg = capacidade.get(caminhaoId) ?? 0;
+    for (const c of montarCargasDoDia(lista, capacidadeKg)) {
+      for (const id of c.ids) {
+        resultado.set(id, {
+          numero: c.numero,
+          pesoKg: c.pesoKg,
+          capacidadeKg,
+          paradas: c.ids.length,
+          concluidas: c.concluidas,
+        });
+      }
+    }
+  }
+  return resultado;
 }
 
 /** Nome do motorista (profiles) para compor a mensagem de erro. */

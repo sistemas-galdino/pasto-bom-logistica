@@ -33,6 +33,8 @@ export interface ConclusaoEntrega {
   restanteRecusado?: boolean;
   motivoRecusa?: string;
   observacao?: string;
+  /** O dia em que o cliente recebeu (0028); só quando a tela pergunta. */
+  dataEntregaReal?: string;
 }
 
 interface Props {
@@ -43,6 +45,19 @@ interface Props {
   onCancelar: () => void;
   /** Frase sobre o aviso ao cliente, quando a tela quiser dizê-la. */
   aviso?: string;
+  /**
+   * Pergunta o dia em que o cliente recebeu (0028) — para a baixa dada depois
+   * não contar como atraso no OTIF. Só a logística: o motorista conclui na
+   * estrada, e lá é hoje.
+   */
+  perguntarData?: boolean;
+}
+
+/** yyyy-mm-dd no fuso do navegador. */
+function diaDe(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
+    d.getDate(),
+  ).padStart(2, '0')}`;
 }
 
 /**
@@ -77,7 +92,13 @@ export function ConcluirEntregaModal({
   onConfirmar,
   onCancelar,
   aviso,
+  perguntarData = false,
 }: Props): React.ReactElement {
+  const hoje = diaDe(new Date());
+  const diaMinimo = diaDe(new Date(entrega.criadoEm));
+  const [dataReal, setDataReal] = useState(hoje);
+  const dataRealInvalida =
+    perguntarData && (dataReal === '' || dataReal > hoje || dataReal < diaMinimo);
   const [textos, setTextos] = useState<Record<string, string>>(() =>
     Object.fromEntries(
       entrega.itens.map((i) => [i.produtoCodigo, formatarQuantidade(i.qtd)]),
@@ -117,6 +138,7 @@ export function ConcluirEntregaModal({
   const podeConfirmar =
     !enviando &&
     avaliacao.erros.length === 0 &&
+    !dataRealInvalida &&
     (!avaliacao.divergiu || querRestante !== null);
 
   function confirmar(): void {
@@ -129,6 +151,7 @@ export function ConcluirEntregaModal({
           ? motivoEscolhido
           : undefined,
       observacao: observacao.trim() || undefined,
+      dataEntregaReal: perguntarData ? dataReal : undefined,
     });
   }
 
@@ -300,6 +323,29 @@ export function ConcluirEntregaModal({
                 </div>
               )}
             </fieldset>
+          )}
+
+          {perguntarData && (
+            <div className="mt-4">
+              <label htmlFor="data-real-conclusao" className="text-xs font-semibold text-tinta">
+                Dia em que o cliente recebeu
+              </label>
+              <input
+                id="data-real-conclusao"
+                type="date"
+                value={dataReal}
+                min={diaMinimo}
+                max={hoje}
+                disabled={enviando}
+                onChange={(e) => setDataReal(e.target.value)}
+                className="mt-1 block w-full rounded-lg border border-linha bg-creme-50 px-3 py-2 text-sm text-tinta outline-none transition focus:border-mata/40 focus:bg-papel sm:w-48"
+              />
+              <p className="mt-1 text-[11px] text-pedra">
+                {dataRealInvalida
+                  ? 'Escolha um dia entre o agendamento e hoje.'
+                  : 'Dando baixa depois? Informe o dia certo: é ele que conta no indicador de entregas no prazo.'}
+              </p>
+            </div>
           )}
 
           <div className="mt-4">

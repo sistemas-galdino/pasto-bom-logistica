@@ -20,7 +20,7 @@ export { Legenda } from './Legenda';
 export { MiniSemanaCaminhao } from './MiniSemanaCaminhao';
 export type { MiniSemanaCaminhaoProps } from './MiniSemanaCaminhao';
 export { NavegadorPeriodo } from './NavegadorPeriodo';
-export type { NavegadorPeriodoProps } from './NavegadorPeriodo';
+export type { NavegadorPeriodoProps, SituacaoAgenda } from './NavegadorPeriodo';
 export { VisaoDia, VisaoMes, VisaoSemana } from './Visoes';
 export type { VisaoDiaProps, VisaoMesProps, VisaoSemanaProps } from './Visoes';
 export {
@@ -31,6 +31,7 @@ export {
   rotasDoDia,
 } from './slots';
 export type { Visao } from './slots';
+export { DiaResumoModal } from './DiaResumoModal';
 export { FaixaVagas } from './FaixaVagas';
 export type { AlvoVaga, FaixaVagasProps } from './FaixaVagas';
 export { intervaloParaTela, tituloDoPeriodo } from './periodo';

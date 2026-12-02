@@ -25,9 +25,10 @@
 // produto) passa direto — pedir confirmação de "CALCARIO ... 50T" todo dia
 // ensinaria a equipe a clicar sem ler.
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type {
+  EscolhaViagem,
   Caminhao,
   Pedido,
   PeriodoEntrega,
@@ -37,8 +38,8 @@ import type {
 import {
   avaliarCapacidade,
   avaliarEstoque,
-  avaliarLimiteEntregas,
   avaliarPesoAgendamento,
+  rotuloCarga,
   horasDesde,
   intervaloDaVisao,
   ocupacaoDoCaminhaoNoDia,
@@ -46,6 +47,8 @@ import {
   validarQuantidades,
 } from '@pastobom/shared';
 import { api } from '../lib/api';
+import { avaliarViagem } from '../lib/viagens';
+import { SeletorViagem } from './SeletorViagem';
 import { ClimaResumo } from './ClimaResumo';
 import { ContatoCliente } from './ContatoCliente';
 import { VendedorPedido } from './VendedorPedido';
@@ -83,6 +86,8 @@ interface Props {
     quantidades: Record<string, number>;
     pesos?: Record<string, number>;
     observacaoAgendamento?: string;
+    clientePediuData?: boolean;
+    viagem?: number | 'nova';
   }) => void;
 }
 
@@ -169,6 +174,9 @@ export function AgendarEntregaModal({
   const [pesos, setPesos] = useState<Record<string, string>>({});
   /** Recado de quem agenda (0027). */
   const [observacao, setObservacao] = useState('');
+  // Tempo de atendimento (0028): a espera escolhida pelo cliente não conta
+  // como demora nossa.
+  const [clientePediuData, setClientePediuData] = useState(false);
   /** Produtos cujo peso já foi conferido nesta tela (o checkbox da soja). */
   const [confirmados, setConfirmados] = useState<Set<string>>(new Set());
 
@@ -197,7 +205,8 @@ export function AgendarEntregaModal({
     const mapa = new Map<string, number>();
     for (const [codigo, texto] of Object.entries(pesos)) {
       const n = paraNumero(texto);
-      if (texto.trim() !== '' && Number.isFinite(n) && n > 0) mapa.set(codigo, n);
+      if (texto.trim() !== '' && Number.isFinite(n) && n > 0)
+        mapa.set(codigo, n);
     }
     return mapa;
   }, [pesos]);
@@ -354,14 +363,56 @@ export function AgendarEntregaModal({
   // Como o caminhão fica com esta viagem dentro. A MESMA função que a agenda
   // usa para pintar as barras — desde 27/08/2026 esta comparação é a informação
   // que decide, não mais uma trava, e ela não pode existir em duas versões.
+  // CARGAS DO DIA (02/12/2026): o pedido entra no fim da sequência do turno e
+  // vai para a última carga se couber, senão abre a próxima. A MESMA função
+  // do servidor (cargas.ts) — e o limite do dia conta VIAGENS, não pedidos.
+  //
+  // 0029: a VIAGEM é escolhida aqui. As viagens do caminhão no dia vêm do
+  // servidor (com as já entregues e as escolhas gravadas); a conta é a mesma
+  // do servidor (lib/viagens.ts → cargas.ts).
+  const viagensQuery = useQuery({
+    queryKey: ['viagens', data, caminhaoId],
+    queryFn: ({ signal }) =>
+      api.listarViagens(data, caminhaoId, undefined, signal),
+    enabled: data !== '' && caminhaoId !== '',
+  });
+  const [escolhaViagem, setEscolhaViagem] = useState<EscolhaViagem>(null);
+  // Trocou dia ou caminhão: as viagens são outras, volta para a sugestão.
+  useEffect(() => setEscolhaViagem(null), [data, caminhaoId]);
+  const viagens = useMemo(
+    () =>
+      avaliarViagem({
+        resumo: viagensQuery.data,
+        pesoKg: pesoSelecionado,
+        periodo,
+        escolha: escolhaViagem,
+        capacidadeKg:
+          caminhaoEscolhido?.capacidadeKg ??
+          viagensQuery.data?.capacidadeKg ??
+          0,
+        limites: limitesQuery.data ?? [],
+        data,
+      }),
+    [
+      viagensQuery.data,
+      pesoSelecionado,
+      periodo,
+      escolhaViagem,
+      caminhaoEscolhido,
+      limitesQuery.data,
+      data,
+    ],
+  );
+
+  // A barra agora é da CARGA em que o pedido cai, não do caminhão no turno.
   const capacidade = useMemo(
     () =>
       avaliarCapacidade({
         capacidadeKg: caminhaoEscolhido?.capacidadeKg ?? 0,
-        usadoKg: ocupacaoAtual.usadoKgNoSlot,
+        usadoKg: viagens.carga.pesoKg - (pesoSelecionado ?? 0),
         adicionalKg: pesoSelecionado ?? 0,
       }),
-    [caminhaoEscolhido, ocupacaoAtual.usadoKgNoSlot, pesoSelecionado],
+    [caminhaoEscolhido, viagens.carga.pesoKg, pesoSelecionado],
   );
 
   /** Só há o que sinalizar quando se sabe o caminhão E o peso da carga. */
@@ -370,15 +421,10 @@ export function AgendarEntregaModal({
 
   // Teto de QUANTIDADE de entregas no dia. Desde 27/08/2026 é a única regra que
   // recusa agendamento. Mesma função do backend.
-  const limiteDia = useMemo(
-    () =>
-      avaliarLimiteEntregas({
-        limites: limitesQuery.data ?? [],
-        data,
-        entregasNoDia: ocupacaoAtual.entregasNoDia,
-      }),
-    [limitesQuery.data, data, ocupacaoAtual.entregasNoDia],
-  );
+  const limiteDia = {
+    cabe: viagens.cabe,
+    maxEntregasDia: viagens.maxViagensDia,
+  };
 
   // A MESMA função que o backend usa (@pastobom/shared): a tela não pode ser
   // mais permissiva nem mais rígida do que a regra de verdade.
@@ -454,6 +500,8 @@ export function AgendarEntregaModal({
       quantidades: quantidadesEnviadas,
       pesos: Object.keys(pesosEnviados).length > 0 ? pesosEnviados : undefined,
       observacaoAgendamento: observacao.trim() || undefined,
+      clientePediuData: clientePediuData || undefined,
+      viagem: viagens.envio ?? undefined,
     });
   }
 
@@ -512,7 +560,8 @@ export function AgendarEntregaModal({
               // equipe (que pode mudar de lote para lote).
               const pedePeso = vaiNestaViagem && (semPeso || pesoManual);
               const digitado = pesos[codigo] ?? '';
-              const pesoValendo = pesosInformados.get(codigo) ?? item.pesoUnitKg;
+              const pesoValendo =
+                pesosInformados.get(codigo) ?? item.pesoUnitKg;
               const precisaConfirmar = situacaoPeso.aConfirmar.some(
                 (c) => c.produtoCodigo === codigo,
               );
@@ -528,7 +577,10 @@ export function AgendarEntregaModal({
                 quantidadeEstoque: estoque?.quantidade ?? null,
                 quantidadePedida: valor,
               });
-              const idadeEstoque = horasDesde(estoque?.atualizadoEm, Date.now());
+              const idadeEstoque = horasDesde(
+                estoque?.atualizadoEm,
+                Date.now(),
+              );
 
               return (
                 <li
@@ -651,18 +703,20 @@ export function AgendarEntregaModal({
                           já aconteceu. NÃO some ao ser marcado: o checkbox que
                           desaparece no clique deixa a pessoa sem saber se
                           pegou. */}
-                      {pesoManual && !semPeso && !pesosInformados.has(codigo) && (
-                        <label className="flex items-center gap-1.5 text-[11px] font-semibold text-trigo-escuro">
-                          <input
-                            type="checkbox"
-                            checked={confirmados.has(codigo)}
-                            disabled={enviando}
-                            onChange={() => alternarConfirmacao(codigo)}
-                            className="h-3.5 w-3.5 rounded border-linha text-mata focus:ring-mata/30"
-                          />
-                          confirmo o peso
-                        </label>
-                      )}
+                      {pesoManual &&
+                        !semPeso &&
+                        !pesosInformados.has(codigo) && (
+                          <label className="flex items-center gap-1.5 text-[11px] font-semibold text-trigo-escuro">
+                            <input
+                              type="checkbox"
+                              checked={confirmados.has(codigo)}
+                              disabled={enviando}
+                              onChange={() => alternarConfirmacao(codigo)}
+                              className="h-3.5 w-3.5 rounded border-linha text-mata focus:ring-mata/30"
+                            />
+                            confirmo o peso
+                          </label>
+                        )}
 
                       <span className="ml-auto text-[11px] text-tinta-suave">
                         {falta
@@ -703,7 +757,8 @@ export function AgendarEntregaModal({
                 : formatarT(pesoSelecionado)}
               {mostraCapacidade && caminhaoEscolhido && (
                 <span className="font-normal">
-                  {' · '}o caminhão fica com {formatarT(capacidade.totalKg)} de{' '}
+                  {' · '}a {rotuloCarga(viagens.numero)} fica com{' '}
+                  {formatarT(capacidade.totalKg)} de{' '}
                   {formatarT(caminhaoEscolhido.capacidadeKg)}
                 </span>
               )}
@@ -751,6 +806,19 @@ export function AgendarEntregaModal({
             </label>
           )}
         </SeletorSlot>
+
+        {/* 0029: em qual VIAGEM do caminhão este pedido vai. */}
+        {caminhaoId !== '' && data !== '' && caminhaoEscolhido && (
+          <SeletorViagem
+            resumo={viagensQuery.data}
+            carregando={viagensQuery.isLoading}
+            avaliacao={viagens}
+            pesoKg={pesoSelecionado}
+            escolha={escolhaViagem}
+            onEscolher={setEscolhaViagem}
+            nomeCaminhao={caminhaoEscolhido.nome}
+          />
+        )}
 
         {/* A SEMANA DO CAMINHÃO, quando já se sabe qual é. Pedido dela:
             "ao escolher o caminhão, mostrar a agenda daquele caminhão, ao menos
@@ -802,7 +870,25 @@ export function AgendarEntregaModal({
             className={`mt-1 resize-y ${campoCls}`}
           />
           <span className="mt-1 block text-[11px] text-pedra">
-            Aparece para todos, inclusive o motorista, até a entrega ser concluída.
+            Aparece para todos, inclusive o motorista, até a entrega ser
+            concluída.
+          </span>
+        </label>
+
+        <label className="mt-3 flex items-start gap-2.5 rounded-lg border border-linha bg-creme-50 px-3 py-2.5">
+          <input
+            type="checkbox"
+            checked={clientePediuData}
+            disabled={enviando}
+            onChange={(e) => setClientePediuData(e.target.checked)}
+            className="mt-0.5 h-4 w-4 accent-mata"
+          />
+          <span className="text-sm text-tinta">
+            O cliente pediu para receber nesta data
+            <span className="mt-0.5 block text-[11px] text-pedra">
+              Entrega futura, safra, espaço no armazém… A espera até esta data
+              não conta como demora nossa no tempo de atendimento.
+            </span>
           </span>
         </label>
 
@@ -822,66 +908,16 @@ export function AgendarEntregaModal({
             {situacaoPeso.faltando.length > 0
               ? `Falta o peso de: ${situacaoPeso.faltando
                   .map((f) => f.nomeProduto || f.produtoCodigo)
-                  .join(', ')}. Sem ele esta viagem entra na agenda pesando zero e o caminhão vai parecer mais vazio do que está.`
+                  .join(
+                    ', ',
+                  )}. Sem ele esta viagem entra na agenda pesando zero e o caminhão vai parecer mais vazio do que está.`
               : `Confira o peso de: ${situacaoPeso.aConfirmar
                   .map((c) => c.nomeProduto || c.produtoCodigo)
-                  .join(', ')}. Este peso foi informado pela equipe — confirme ou altere se este lote for diferente.`}
+                  .join(
+                    ', ',
+                  )}. Este peso foi informado pela equipe — confirme ou altere se este lote for diferente.`}
           </p>
         )}
-
-        {/* AVISO DE CAPACIDADE — não bloqueia. Este texto já disse "O sistema
-            vai recusar"; virou mentira em 27/08/2026 e foi reescrito. Se
-            alguém voltar a fazer o peso recusar, é aqui e no `bloqueado` que a
-            mudança aparece. */}
-        {mostraCapacidade &&
-          capacidade.nivel === 'excedido' &&
-          errosQtd.length === 0 &&
-          caminhaoEscolhido && (
-            <p className="mt-4 rounded-lg border border-terra/40 bg-terra-claro px-3 py-2 text-sm text-terra-escuro">
-              Caminhão lotado: o {caminhaoEscolhido.nome} comporta{' '}
-              {formatarT(caminhaoEscolhido.capacidadeKg)} e ficaria com{' '}
-              {formatarT(capacidade.totalKg)} neste período — passa{' '}
-              {formatarT(capacidade.excedenteKg)}. Dá para agendar assim mesmo;
-              confira a carga antes de mandar o caminhão.
-            </p>
-          )}
-
-        {mostraCapacidade &&
-          capacidade.nivel === 'cheio' &&
-          errosQtd.length === 0 &&
-          caminhaoEscolhido && (
-            <p className="mt-4 rounded-lg border border-linha bg-creme-50 px-3 py-2 text-xs text-tinta-suave">
-              Este caminhão fecha a capacidade neste período:{' '}
-              {formatarT(capacidade.totalKg)} de{' '}
-              {formatarT(caminhaoEscolhido.capacidadeKg)}. Ainda dá para
-              agendar.
-            </p>
-          )}
-
-        {/* Teto de entregas do dia: desde 27/08/2026 é a ÚNICA regra que recusa
-            agendamento de cliente. Sem janela cadastrada não aparece nada aqui
-            — e aí o caminhão não tem trava nenhuma, que é o que a nota logo
-            abaixo diz com todas as letras. */}
-        {!limiteDia.cabe && (
-          <p className="mt-4 rounded-lg border border-terra/40 bg-terra-claro px-3 py-2 text-sm text-terra-escuro">
-            Este caminhão já tem {limiteDia.entregasNoDia}{' '}
-            {limiteDia.entregasNoDia === 1 ? 'entrega' : 'entregas'} neste dia e
-            o limite configurado é {limiteDia.maxEntregasDia} por dia. Escolha
-            outro caminhão ou outro dia.
-          </p>
-        )}
-
-        {limiteDia.cabe &&
-          limiteDia.maxEntregasDia !== null &&
-          limiteDia.restantes !== null &&
-          limiteDia.restantes <= 2 && (
-            <p className="mt-4 rounded-lg border border-linha bg-creme-50 px-3 py-2 text-xs text-tinta-suave">
-              Cabe {limiteDia.restantes}{' '}
-              {limiteDia.restantes === 1 ? 'entrega' : 'entregas'} neste
-              caminhão no dia escolhido (limite de {limiteDia.maxEntregasDia}{' '}
-              por dia).
-            </p>
-          )}
 
         {/* O buraco que a decisão de 27/08 abriu, dito na cara. Até então a
             tonelagem segurava o caminhão sem janela cadastrada; agora não
@@ -891,9 +927,8 @@ export function AgendarEntregaModal({
           !limitesQuery.isLoading &&
           limiteDia.maxEntregasDia === null && (
             <p className="mt-4 rounded-lg border border-linha bg-creme-50 px-3 py-2 text-xs text-tinta-suave">
-              Este caminhão não tem teto de entregas por dia cadastrado — nada
-              limita a quantidade de viagens dele. Confira a carga pela linha de
-              peso acima antes de confirmar.
+              Este caminhão não tem limite de viagens por dia cadastrado — nada
+              limita a quantidade de viagens dele.
             </p>
           )}
 

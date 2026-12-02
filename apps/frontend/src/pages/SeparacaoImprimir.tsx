@@ -100,13 +100,23 @@ export default function SeparacaoImprimir(): React.ReactElement {
   const modo = params.get('modo') === 'atrasados' ? 'atrasados' : 'dia';
   const dia = params.get('dia') ?? isoDeData(hojeLocal());
   const caminhaoFiltro = params.get('caminhao');
+  // 02/12/2026: impressão POR VIAGEM (uma folha por carga, com todos os
+  // pedidos dela) quando a tela de Separação está agrupada por viagem ou por
+  // motorista. No agrupamento por turno continua uma folha por pedido.
+  const porViagem =
+    params.get('agrupar') === 'viagem' || params.get('agrupar') === 'motorista';
+  const cargaFiltro = params.get('carga');
+  const motoristaFiltro = params.get('motorista');
+  const dataViagemFiltro = params.get('dataViagem');
+  // Turno do card que mandou imprimir: a folha é a dele, não a viagem inteira.
+  const turnoFiltro = params.get('turno');
 
   // MESMA queryKey da tela de Separação: abre com o cache quente de quem
   // clicou no botão.
   const { data, isLoading, isError, error } = useQuery({
     queryKey: ['entregas', 'separacao'],
     queryFn: ({ signal }) =>
-      api.listarEntregas({ status: ['agendada'] }, signal),
+      api.listarEntregas({ status: ['agendada'], comCarga: true }, signal),
     enabled: podeSeparar,
   });
 
@@ -118,12 +128,47 @@ export default function SeparacaoImprimir(): React.ReactElement {
       modo === 'atrasados'
         ? todas.filter((e) => e.dataAgendada < isoHoje)
         : todas.filter((e) => e.dataAgendada === dia);
-    const filtradas =
-      caminhaoFiltro === null
-        ? daSelecao
-        : daSelecao.filter((e) => caminhaoDe(e) === caminhaoFiltro);
+    const filtradas = daSelecao.filter(
+      (e) =>
+        (caminhaoFiltro === null || caminhaoDe(e) === caminhaoFiltro) &&
+        (cargaFiltro === null ||
+          String(e.carga?.numero ?? '') === cargaFiltro) &&
+        (motoristaFiltro === null ||
+          (e.motoristaNome || 'Sem motorista') === motoristaFiltro) &&
+        (dataViagemFiltro === null || e.dataAgendada === dataViagemFiltro) &&
+        (turnoFiltro === null || e.periodo === turnoFiltro),
+    );
     return ordenar(filtradas);
-  }, [data, modo, dia, isoHoje, caminhaoFiltro]);
+  }, [
+    data,
+    modo,
+    dia,
+    isoHoje,
+    caminhaoFiltro,
+    cargaFiltro,
+    motoristaFiltro,
+    dataViagemFiltro,
+    turnoFiltro,
+  ]);
+
+  /** Uma folha por VIAGEM (carga do caminhão no dia), na ordem caminhão/carga. */
+  const cargas = React.useMemo(() => {
+    if (!porViagem) return [];
+    const mapa = new Map<string, Entrega[]>();
+    for (const e of viagens) {
+      // Uma folha por CARD da tela: viagem + turno (manhã antes da tarde).
+      const turno =
+        e.periodo === 'tarde' ? '1' : e.periodo === 'manha' ? '0' : '2';
+      const chave = `${e.dataAgendada}|${turno}|${caminhaoDe(e)}|${String(e.carga?.numero ?? 99).padStart(2, '0')}`;
+      const lista = mapa.get(chave) ?? [];
+      lista.push(e);
+      mapa.set(chave, lista);
+    }
+    return [...mapa.entries()]
+      .sort(([a], [b]) => a.localeCompare(b, 'pt-BR'))
+      .map(([chave, lista]) => ({ chave, lista }));
+  }, [porViagem, viagens]);
+  const totalFolhas = porViagem ? cargas.length : viagens.length;
 
   const titulo =
     modo === 'atrasados' ? 'ATRASADOS' : dataLonga(dia).toUpperCase();
@@ -147,8 +192,10 @@ export default function SeparacaoImprimir(): React.ReactElement {
             Lista de separação
           </strong>{' '}
           · {titulo}
-          {caminhaoFiltro ? ` · ${caminhaoFiltro}` : ''} ·{' '}
-          {viagens.length === 1 ? '1 folha' : `${viagens.length} folhas`}
+          {caminhaoFiltro ? ` · ${caminhaoFiltro}` : ''}
+          {cargaFiltro ? ` · ${cargaFiltro}ª viagem` : ''}
+          {motoristaFiltro ? ` · ${motoristaFiltro}` : ''} ·{' '}
+          {totalFolhas === 1 ? '1 folha' : `${totalFolhas} folhas`}
         </div>
         <div className="flex items-center gap-2">
           {/* Manual de propósito: window.print() num useEffect dispara antes de
@@ -187,15 +234,29 @@ export default function SeparacaoImprimir(): React.ReactElement {
         </p>
       )}
 
-      {viagens.map((e, i) => (
-        <Folha
-          key={e.id}
-          entrega={e}
-          numero={i + 1}
-          total={viagens.length}
-          titulo={titulo}
-        />
-      ))}
+      {porViagem
+        ? cargas.map((c, i) => (
+            <FolhaViagem
+              key={c.chave}
+              entregas={c.lista}
+              numero={i + 1}
+              total={cargas.length}
+              titulo={
+                modo === 'atrasados'
+                  ? dataLonga(c.lista[0]?.dataAgendada ?? dia)
+                  : titulo
+              }
+            />
+          ))
+        : viagens.map((e, i) => (
+            <Folha
+              key={e.id}
+              entrega={e}
+              numero={i + 1}
+              total={viagens.length}
+              titulo={titulo}
+            />
+          ))}
     </div>
   );
 }
@@ -306,13 +367,132 @@ function Folha({
 
       <footer className="mt-5 flex items-end justify-between gap-4 text-[0.75rem]">
         <span className="flex-1">
-          Separado por: <span className="inline-block w-40 border-b border-tinta" />
+          Separado por:{' '}
+          <span className="inline-block w-40 border-b border-tinta" />
         </span>
         <span>
           Hora: <span className="inline-block w-16 border-b border-tinta" />
         </span>
         <span>
-          Conferido: <span className="inline-block w-20 border-b border-tinta" />
+          Conferido:{' '}
+          <span className="inline-block w-20 border-b border-tinta" />
+        </span>
+        <span className="whitespace-nowrap text-tinta/70">
+          folha {numero} de {total}
+        </span>
+      </footer>
+    </section>
+  );
+}
+
+/**
+ * Uma folha A4 — uma VIAGEM (carga do caminhão), com todos os pedidos dela.
+ *
+ * Só POR CLIENTE (Natália, 02/12/2026: "tire a lista de produtos acima,
+ * deixa apenas por cliente"): cada pedido com os seus produtos e o
+ * quadradinho para marcar.
+ */
+function FolhaViagem({
+  entregas,
+  numero,
+  total,
+  titulo,
+}: {
+  entregas: Entrega[];
+  numero: number;
+  total: number;
+  titulo: string;
+}): React.ReactElement {
+  const primeira = entregas[0] as Entrega;
+  const periodos = [
+    ...new Set(entregas.map((e) => e.periodo).filter(Boolean)),
+  ] as PeriodoEntrega[];
+  const motoristas = [
+    ...new Set(entregas.map((e) => e.motoristaNome || '—')),
+  ].join(', ');
+  const pesoSeparacao = entregas.some((e) => e.pesoTotalKg === null)
+    ? null
+    : entregas.reduce((s, e) => s + (e.pesoTotalKg ?? 0), 0);
+
+  return (
+    <section className="folha mb-8 border border-tinta/30 p-5 text-tinta print:mb-0 print:border-0 print:p-0">
+      <header className="flex items-baseline justify-between gap-3 border-b-2 border-tinta pb-1.5">
+        <h1 className="text-[0.9375rem] font-bold uppercase tracking-wide">
+          Pasto Bom — Separação da viagem
+        </h1>
+        <span className="text-[0.8125rem] font-bold">
+          {titulo}
+          {periodos.length > 0
+            ? ` · ${periodos.map((p) => PERIODO_ROTULO[p]).join(' + ')}`
+            : ''}
+        </span>
+      </header>
+
+      <dl className="mt-2 grid grid-cols-[auto_1fr_auto_1fr] gap-x-3 gap-y-1 text-[0.8125rem]">
+        <dt className="font-bold uppercase">Caminhão</dt>
+        <dd className="font-semibold">
+          {primeira.caminhaoNome || '—'}
+          {primeira.carga ? ` · ${primeira.carga.numero}ª viagem` : ''}
+        </dd>
+        <dt className="font-bold uppercase">Motorista</dt>
+        <dd>{motoristas}</dd>
+        <dt className="font-bold uppercase">Pedidos</dt>
+        <dd>{entregas.length}</dd>
+        <dt className="font-bold uppercase">Peso</dt>
+        <dd>
+          {pesoSeparacao === null
+            ? 'peso pendente'
+            : `${emToneladas(pesoSeparacao)} t`}
+          {primeira.carga && primeira.carga.capacidadeKg > 0
+            ? ` de ${emToneladas(primeira.carga.capacidadeKg)} t`
+            : ''}
+        </dd>
+      </dl>
+
+      <h2 className="mt-3 text-[0.8125rem] font-bold uppercase">Por cliente</h2>
+      {entregas.map((e) => {
+        const local = [e.bairro, e.cidadeCliente]
+          .filter((p) => p && p.trim().length > 0)
+          .join(' · ');
+        return (
+          <div
+            key={e.id}
+            className="mt-2 break-inside-avoid border-t border-tinta/40 pt-1.5 text-[0.8125rem]"
+          >
+            <p className="font-semibold">
+              {e.clienteNome || '—'} · Pedido nº {e.orixNumero || '—'}
+              {e.periodo ? ` · ${PERIODO_ROTULO[e.periodo]}` : ''}
+            </p>
+            {local && <p className="text-tinta/80">{local}</p>}
+            <ul className="mt-0.5">
+              {e.itens.map((i) => (
+                <li key={i.id} className="flex items-start gap-2 py-0.5">
+                  <span className="w-[70px] shrink-0 text-right text-[1rem] font-bold">
+                    {formatarQtd(i.qtd)}
+                  </span>
+                  <span className="min-w-0 flex-1 break-words pl-1">
+                    {i.nomeProduto || i.produtoCodigo}
+                  </span>
+                  {/* Quadradinho para marcar à mão na separação. */}
+                  <span className="mt-0.5 inline-block h-4 w-4 shrink-0 border border-tinta" />
+                </li>
+              ))}
+            </ul>
+          </div>
+        );
+      })}
+
+      <footer className="mt-5 flex items-end justify-between gap-4 text-[0.75rem]">
+        <span className="flex-1">
+          Separado por:{' '}
+          <span className="inline-block w-40 border-b border-tinta" />
+        </span>
+        <span>
+          Hora: <span className="inline-block w-16 border-b border-tinta" />
+        </span>
+        <span>
+          Conferido:{' '}
+          <span className="inline-block w-20 border-b border-tinta" />
         </span>
         <span className="whitespace-nowrap text-tinta/70">
           folha {numero} de {total}

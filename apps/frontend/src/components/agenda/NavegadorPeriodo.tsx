@@ -11,6 +11,9 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { Legenda } from './Legenda';
 import type { Visao } from './slots';
 
+/** Agendadas (padrão) ou Entregues — Natália, 01/12/2026. */
+export type SituacaoAgenda = 'agendadas' | 'entregues';
+
 export interface NavegadorPeriodoProps {
   visao: Visao;
   /** Título já formatado do período (a formatação é da montagem da página). */
@@ -23,6 +26,12 @@ export interface NavegadorPeriodoProps {
   onNavegar: (passo: -1 | 1) => void;
   onHoje: () => void;
   onVisao: (visao: Visao) => void;
+  /**
+   * Filtro Agendadas / Entregues. Opcional: a tela de Rota não tem. Fica junto
+   * de Mês/Semana/Dia porque ela pediu "todos os filtros do mesmo lado".
+   */
+  situacao?: SituacaoAgenda;
+  onSituacao?: (s: SituacaoAgenda) => void;
 }
 
 export function NavegadorPeriodo({
@@ -34,6 +43,8 @@ export function NavegadorPeriodo({
   onNavegar,
   onHoje,
   onVisao,
+  situacao,
+  onSituacao,
 }: NavegadorPeriodoProps): React.ReactElement {
   const abaCls = (ativo: boolean) =>
     `rounded-lg px-3 py-1.5 text-xs lg:text-[11px] font-semibold transition ${
@@ -87,7 +98,9 @@ export function NavegadorPeriodo({
               }`}
           </span>
           {atualizando && (
-            <span className="text-xs lg:text-[11px] text-pedra">atualizando…</span>
+            <span className="text-xs lg:text-[11px] text-pedra">
+              atualizando…
+            </span>
           )}
         </div>
       </div>
@@ -95,27 +108,52 @@ export function NavegadorPeriodo({
       <div className="flex flex-wrap items-center gap-2">
         <Legenda />
         <span className="hidden h-4 w-px bg-linha sm:block" />
-        <button
-          type="button"
-          onClick={() => onVisao('mes')}
-          className={abaCls(visao === 'mes')}
-        >
-          Mês
-        </button>
-        <button
-          type="button"
-          onClick={() => onVisao('semana')}
-          className={abaCls(visao === 'semana')}
-        >
-          Semana
-        </button>
-        <button
-          type="button"
-          onClick={() => onVisao('dia')}
-          className={abaCls(visao === 'dia')}
-        >
-          Dia
-        </button>
+        {situacao && onSituacao && (
+          <>
+            <span className="flex items-center gap-2">
+              <button
+                type="button"
+                aria-pressed={situacao === 'agendadas'}
+                onClick={() => onSituacao('agendadas')}
+                className={abaCls(situacao === 'agendadas')}
+              >
+                Agendadas
+              </button>
+              <button
+                type="button"
+                aria-pressed={situacao === 'entregues'}
+                onClick={() => onSituacao('entregues')}
+                className={abaCls(situacao === 'entregues')}
+              >
+                Entregues
+              </button>
+            </span>
+            <span className="hidden h-4 w-px bg-linha sm:block" />
+          </>
+        )}
+        <span className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => onVisao('mes')}
+            className={abaCls(visao === 'mes')}
+          >
+            Mês
+          </button>
+          <button
+            type="button"
+            onClick={() => onVisao('semana')}
+            className={abaCls(visao === 'semana')}
+          >
+            Semana
+          </button>
+          <button
+            type="button"
+            onClick={() => onVisao('dia')}
+            className={abaCls(visao === 'dia')}
+          >
+            Dia
+          </button>
+        </span>
       </div>
     </div>
   );

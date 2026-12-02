@@ -12,7 +12,7 @@ import type {
   GrupoCaminhaoAgenda,
   PrevisaoClima,
 } from '@pastobom/shared';
-import { avaliarCapacidade } from '@pastobom/shared';
+import { avaliarCapacidade, rotuloCarga } from '@pastobom/shared';
 import { emToneladas } from '../../lib/format';
 import { CardEntrega } from './CardEntrega';
 import { CardReserva } from './CardReserva';
@@ -136,65 +136,80 @@ export function BarraOcupacao({
   ocupacao,
   compacto,
 }: BarraOcupacaoProps): React.ReactElement {
-  const capacidade = avaliarCapacidade({
-    capacidadeKg: ocupacao.capacidadeKg,
-    usadoKg: ocupacao.usadoKg,
-  });
-  // A barra é limitada em 100%; o texto ao lado é que conta a verdade inteira.
-  const pct = Math.min(100, capacidade.percentual ?? 0);
+  const txt = compacto ? 'text-[11px]' : 'text-xs lg:text-[11px]';
+  // Desde 02/12/2026 a tonelada é POR CARGA (cargas.ts): o caminhão que sai
+  // cheio, volta e sai de novo não "passou" — fez duas viagens. Sem carga
+  // (só reserva no período) cai na barra do caminhão inteiro, como antes.
+  const linhas =
+    ocupacao.cargas.length > 0
+      ? ocupacao.cargas.map((c) => ({
+          chave: String(c.numero),
+          rotulo: rotuloCarga(c.numero),
+          usadoKg: c.pesoKg,
+          pendente: c.pesoPendente,
+        }))
+      : [{ chave: 'total', rotulo: null, usadoKg: ocupacao.usadoKg, pendente: false }];
 
   return (
     <div>
       <div className="flex items-baseline justify-between gap-2">
-        <span
-          className={`truncate font-semibold text-tinta ${
-            compacto ? 'text-[11px]' : 'text-xs lg:text-[11px]'
-          }`}
-        >
+        <span className={`truncate font-semibold text-tinta ${txt}`}>
           {ocupacao.caminhaoNome}
         </span>
-        <span
-          className={`shrink-0 font-semibold ${
-            compacto ? 'text-[11px]' : 'text-xs lg:text-[11px]'
-          } ${
-            capacidade.nivel === 'excedido'
-              ? 'text-terra-escuro'
-              : capacidade.nivel === 'cheio'
-                ? 'text-trigo-escuro'
-                : 'text-tinta-suave'
-          }`}
-          title={
-            capacidade.nivel === 'excedido'
-              ? `Acima da capacidade em ${emToneladas(capacidade.excedenteKg)} t. O sistema não impede — confira a carga.`
-              : capacidade.nivel === 'cheio'
-                ? 'Caminhão fechado neste período.'
-                : undefined
-          }
-        >
-          {emToneladas(ocupacao.usadoKg)} / {emToneladas(ocupacao.capacidadeKg)}{' '}
-          t
-          {capacidade.nivel === 'excedido' &&
-            ` · passou ${emToneladas(capacidade.excedenteKg)} t`}
-        </span>
+        {ocupacao.cargas.length > 0 && (
+          <span className={`shrink-0 text-pedra ${compacto ? 'text-[10px]' : 'text-[11px]'}`}>
+            {ocupacao.cargas.length === 1 ? '1 viagem' : `${ocupacao.cargas.length} viagens`}
+          </span>
+        )}
       </div>
-      <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-creme-100">
-        <div
-          className={`h-full rounded-full transition-all ${
-            capacidade.nivel === 'excedido'
-              ? 'bg-terra'
-              : capacidade.nivel === 'cheio'
-                ? 'bg-trigo'
-                : 'bg-folha'
-          }`}
-          style={{ width: `${pct}%` }}
-        />
+      <div className="mt-1 space-y-1">
+        {linhas.map((l) => {
+          const cap = avaliarCapacidade({
+            capacidadeKg: ocupacao.capacidadeKg,
+            usadoKg: l.usadoKg,
+          });
+          const pct = Math.min(100, cap.percentual ?? 0);
+          return (
+            <div key={l.chave}>
+              <div className={`flex items-baseline justify-between gap-2 ${compacto ? 'text-[10px]' : 'text-[11px]'}`}>
+                <span className="truncate font-semibold text-mata-escuro">{l.rotulo ?? ''}</span>
+                <span
+                  className={`shrink-0 font-semibold ${
+                    cap.nivel === 'excedido'
+                      ? 'text-terra-escuro'
+                      : cap.nivel === 'cheio'
+                        ? 'text-trigo-escuro'
+                        : 'text-tinta-suave'
+                  }`}
+                  title={
+                    l.pendente
+                      ? 'Algum pedido desta carga está sem peso cadastrado.'
+                      : cap.nivel === 'excedido'
+                        ? `Um pedido sozinho passa da capacidade em ${emToneladas(cap.excedenteKg)} t — divida em viagens.`
+                        : undefined
+                  }
+                >
+                  {emToneladas(l.usadoKg)} / {emToneladas(ocupacao.capacidadeKg)} t
+                  {l.pendente && ' · peso pendente'}
+                  {cap.nivel === 'excedido' && ` · passou ${emToneladas(cap.excedenteKg)} t`}
+                </span>
+              </div>
+              <div className="mt-0.5 h-1.5 w-full overflow-hidden rounded-full bg-creme-100">
+                <div
+                  className={`h-full rounded-full transition-all ${
+                    cap.nivel === 'excedido' ? 'bg-terra' : cap.nivel === 'cheio' ? 'bg-trigo' : 'bg-folha'
+                  }`}
+                  style={{ width: `${pct}%` }}
+                />
+              </div>
+            </div>
+          );
+        })}
       </div>
       {!compacto && ocupacao.motoristaNome && (
         <p className="mt-1 text-[11px] text-tinta-suave">
           {ocupacao.motoristaNome} ·{' '}
-          {ocupacao.entregas === 1
-            ? '1 entrega'
-            : `${ocupacao.entregas} entregas`}
+          {ocupacao.entregas === 1 ? '1 entrega' : `${ocupacao.entregas} entregas`}
         </p>
       )}
     </div>

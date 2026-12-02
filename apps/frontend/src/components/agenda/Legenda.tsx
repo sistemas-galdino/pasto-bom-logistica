@@ -45,6 +45,13 @@ export function Legenda(): React.ReactElement {
         />
         Reserva
       </span>
+      <span className="flex items-center gap-1.5 text-xs lg:text-[11px] text-tinta-suave">
+        <span
+          className="h-2.5 w-2.5 rounded-full border border-laranja bg-laranja-claro"
+          aria-hidden="true"
+        />
+        Reagendada
+      </span>
     </div>
   );
 }

@@ -26,3 +26,5 @@ export * from './link-acesso.js';
 export * from './saldo.js';
 export * from './parcial-entrega.js';
 export * from './entrega-state-machine.js';
+export * from './reagendamento.js';
+export * from './cargas.js';

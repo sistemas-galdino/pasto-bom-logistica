@@ -9,15 +9,14 @@
 // que permite a tela de Rota reusá-las com a sua própria navegação.
 
 import React from 'react';
+import { Truck } from 'lucide-react';
 import type {
   AgendaEntrega,
   AgendaSlot,
   PrevisaoClima,
   RotaCidadeNoSlot,
 } from '@pastobom/shared';
-import { avaliarCapacidade } from '@pastobom/shared';
 import { DIAS_CURTOS, isoDeData } from '../../lib/datas';
-import { emToneladas } from '../../lib/format';
 import { BlocoSlot } from './BlocoSlot';
 import { FaixaRotasCidade } from './ChipRotaCidade';
 import { chaveSlot, PERIODO_ROTULO, PERIODOS, rotasDoDia } from './slots';
@@ -38,6 +37,13 @@ export interface VisaoMesProps {
   isoHoje: string;
   porSlot: Map<string, AgendaSlot>;
   rotasPorSlot: RotasPorSlot;
+  /**
+   * Clique no dia: a página abre aquele dia com todos os clientes e viagens
+   * (Natália, 01/12/2026). Sem ele a célula é só leitura.
+   */
+  onAbrirDia?: (iso: string) => void;
+  /** Canceladas por slot (chaveSlot -> total). Opcional: a tela de Rota não tem. */
+  canceladas?: Map<string, number>;
 }
 
 export function VisaoMes({
@@ -46,6 +52,8 @@ export function VisaoMes({
   isoHoje,
   porSlot,
   rotasPorSlot,
+  onAbrirDia,
+  canceladas,
 }: VisaoMesProps): React.ReactElement {
   return (
     <div className="overflow-x-auto">
@@ -66,15 +74,6 @@ export function VisaoMes({
             const iso = isoDeData(d);
             const manha = porSlot.get(chaveSlot(iso, 'manha'));
             const tarde = porSlot.get(chaveSlot(iso, 'tarde'));
-            const ocupacoes = [
-              ...(manha?.ocupacao ?? []),
-              ...(tarde?.ocupacao ?? []),
-            ];
-            const usadoKg = ocupacoes.reduce((s, o) => s + o.usadoKg, 0);
-            const capacidadeKg = ocupacoes.reduce(
-              (s, o) => s + o.capacidadeKg,
-              0,
-            );
             const entregas =
               (manha?.entregas.length ?? 0) + (tarde?.entregas.length ?? 0);
             // A reserva CONTA no dia. Sem isso, o dia em que o caminhão só vai
@@ -89,26 +88,36 @@ export function VisaoMes({
             const rotas = rotasDoDia(rotasPorSlot, iso);
             const foraDoMes = d.getMonth() !== mesAtual;
             const ehHoje = iso === isoHoje;
-            // O agregado do dia: a soma das capacidades de TODOS os caminhões
-            // que têm carga. Serve para a leitura de folga geral do mês.
-            const capacidade = avaliarCapacidade({ capacidadeKg, usadoKg });
-            const pct = Math.min(100, capacidade.percentual ?? 0);
-            // ...mas o agregado ESCONDE o caminhão estourado dentro de um dia
-            // folgado (um a 120% e outro a 40% somam 80%). Com o peso virando
-            // sinal em 27/08/2026, o mês é a visão mais usada e não pode ser a
-            // única que não avisa. Por isso a contagem por caminhão, separada.
-            const estourados = ocupacoes.filter(
-              (o) =>
-                avaliarCapacidade({
-                  capacidadeKg: o.capacidadeKg,
-                  usadoKg: o.usadoKg,
-                }).nivel === 'excedido',
-            );
+            const qManha = manha?.entregas.length ?? 0;
+            const qTarde = tarde?.entregas.length ?? 0;
+            const cancManha = canceladas?.get(chaveSlot(iso, 'manha')) ?? 0;
+            const cancTarde = canceladas?.get(chaveSlot(iso, 'tarde')) ?? 0;
+            const qCanceladas = cancManha + cancTarde;
+
+            const abrir = onAbrirDia ? () => onAbrirDia(iso) : undefined;
 
             return (
               <div
                 key={iso}
+                role={abrir ? 'button' : undefined}
+                tabIndex={abrir ? 0 : undefined}
+                onClick={abrir}
+                onKeyDown={
+                  abrir
+                    ? (e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          abrir();
+                        }
+                      }
+                    : undefined
+                }
+                title={abrir ? 'Ver os clientes e viagens deste dia' : undefined}
                 className={`min-h-[104px] rounded-xl border p-2 transition ${
+                  abrir
+                    ? 'cursor-pointer hover:-translate-y-0.5 hover:border-mata/40 hover:shadow-flutua focus:outline-none focus-visible:ring-2 focus-visible:ring-folha'
+                    : ''
+                } ${
                   foraDoMes
                     ? 'border-linha/60 bg-creme-50/50'
                     : 'border-linha bg-papel shadow-carta'
@@ -126,18 +135,7 @@ export function VisaoMes({
                   >
                     {d.getDate()}
                   </span>
-                  {itens > 0 && (
-                    <span
-                      className="rounded-md bg-creme-100 px-1.5 py-0.5 text-[10px] font-semibold text-tinta-suave"
-                      title={
-                        reservas > 0
-                          ? `${entregas} entrega(s) e ${reservas} reserva(s)`
-                          : `${entregas} entrega(s)`
-                      }
-                    >
-                      {itens}
-                    </span>
-                  )}
+
                 </div>
 
                 {rotas.length > 0 && (
@@ -149,72 +147,47 @@ export function VisaoMes({
                 {/* O travessão é "não há NADA aqui". Com um chip de rota logo
                     acima ele vira contradição na mesma célula — some, e o chip
                     fala pelo dia. */}
-                {itens === 0 ? (
+                {/* Natália, 01/12/2026: no mês, SÓ a quantidade por período —
+                    sem toneladas nem avisos. Canceladas aparecem à parte, e a
+                    reserva de caminhão num bloco próprio, tracejado. */}
+                {itens === 0 && qCanceladas === 0 ? (
                   rotas.length === 0 ? (
                     <p className="mt-3 text-center text-[11px] text-pedra">—</p>
                   ) : null
                 ) : (
-                  <div className="mt-2 space-y-1.5">
-                    <div className="flex items-center gap-1.5 text-[11px] text-tinta-suave">
-                      {/* M e T contam ENTREGAS. A reserva vem na linha
-                          tracejada abaixo, separada, porque somá-la aqui diria
-                          que há entrega onde não há. */}
-                      <span
-                        className="rounded bg-folha-claro px-1.5 py-0.5 font-semibold text-mata"
-                        title="Entregas da manhã"
-                      >
-                        M {manha?.entregas.length ?? 0}
-                      </span>
-                      <span
-                        className="rounded bg-trigo-claro px-1.5 py-0.5 font-semibold text-trigo-escuro"
-                        title="Entregas da tarde"
-                      >
-                        T {tarde?.entregas.length ?? 0}
-                      </span>
-                    </div>
-                    {reservas > 0 && (
-                      <p className="rounded border border-dashed border-pedra px-1.5 py-0.5 text-[10px] font-semibold text-tinta-suave">
-                        {reservas === 1 ? '1 reserva' : `${reservas} reservas`}
-                      </p>
-                    )}
-                    {estourados.length > 0 && (
-                      <p
-                        className="rounded bg-terra-claro px-1.5 py-0.5 text-[10px] font-semibold text-terra-escuro"
-                        title={`Acima da capacidade: ${estourados
-                          .map((o) => o.caminhaoNome)
-                          .join(', ')}. O sistema não impede — confira a carga.`}
-                      >
-                        {estourados.length === 1
-                          ? '1 caminhão passou'
-                          : `${estourados.length} caminhões passaram`}
-                      </p>
-                    )}
-                    {capacidadeKg > 0 && (
-                      <div>
-                        <p
-                          className={`text-[11px] font-semibold ${
-                            capacidade.nivel === 'excedido'
-                              ? 'text-terra-escuro'
-                              : capacidade.nivel === 'cheio'
-                                ? 'text-trigo-escuro'
-                                : 'text-tinta-suave'
-                          }`}
-                        >
-                          {emToneladas(usadoKg)} / {emToneladas(capacidadeKg)} t
+                  <div className="mt-2 space-y-1">
+                    {entregas > 0 && (
+                      <>
+                        <p className="flex items-center justify-between rounded bg-folha-claro px-1.5 py-0.5 text-[11px] text-mata">
+                          <span>Manhã</span>
+                          <strong>{qManha}</strong>
                         </p>
-                        <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-creme-100">
-                          <div
-                            className={`h-full rounded-full transition-all ${
-                              capacidade.nivel === 'excedido'
-                                ? 'bg-terra'
-                                : capacidade.nivel === 'cheio'
-                                  ? 'bg-trigo'
-                                  : 'bg-folha'
-                            }`}
-                            style={{ width: `${pct}%` }}
-                          />
-                        </div>
-                      </div>
+                        <p className="flex items-center justify-between rounded bg-trigo-claro px-1.5 py-0.5 text-[11px] text-trigo-escuro">
+                          <span>Tarde</span>
+                          <strong>{qTarde}</strong>
+                        </p>
+                      </>
+                    )}
+                    {qCanceladas > 0 && (
+                      <p
+                        className="flex items-center justify-between rounded bg-terra-claro px-1.5 py-0.5 text-[11px] text-terra-escuro"
+                        title={`Canceladas: manhã ${cancManha} · tarde ${cancTarde}`}
+                      >
+                        <span>{qCanceladas === 1 ? 'Cancelada' : 'Canceladas'}</span>
+                        <strong>{qCanceladas}</strong>
+                      </p>
+                    )}
+                    {reservas > 0 && (
+                      <p
+                        className="flex items-center justify-between rounded border border-dashed border-mata/60 bg-creme-50 px-1.5 py-0.5 text-[11px] text-mata-escuro"
+                        title={reservas === 1 ? "1 reserva de caminhão" : `${reservas} reservas de caminhão`}
+                      >
+                        <span className="flex items-center gap-1">
+                          <Truck className="h-3 w-3 shrink-0" aria-hidden="true" />
+                          Reserva
+                        </span>
+                        <strong>{reservas}</strong>
+                      </p>
                     )}
                   </div>
                 )}

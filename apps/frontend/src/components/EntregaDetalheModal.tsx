@@ -26,11 +26,12 @@
 
 import React from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, MapPin, Truck, User, X } from 'lucide-react';
+import { CalendarClock, Check, CheckCircle2, MapPin, Truck, User, X } from 'lucide-react';
 import type { Entrega, PeriodoEntrega, StatusEntrega } from '@pastobom/shared';
-import { TRANSICOES_ENTREGA, reversoesDaEntrega } from '@pastobom/shared';
+import { TRANSICOES_ENTREGA, lerReagendamentos, reversoesDaEntrega } from '@pastobom/shared';
 import { api, ApiError } from '../lib/api';
 import { invalidarAgendamento } from '../lib/cache';
+import { diaDe, diasEntre } from '../lib/otif';
 import { emToneladas, formatarData, formatarQuantidade } from '../lib/format';
 import {
   STATUS_ENTREGA_META,
@@ -72,6 +73,102 @@ type SubModal =
   | { tipo: 'reagendar' };
 
 /** A mesma extração de mensagem do quadro (Board.tsx). */
+/** "dd/mm/aaaa às hh:mm" de um instante. */
+function dataHora(iso: string | null): string | null {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  return `${d.toLocaleDateString('pt-BR')} às ${d.toLocaleTimeString('pt-BR', {
+    hour: '2-digit',
+    minute: '2-digit',
+  })}`;
+}
+
+/**
+ * Resumo da viagem ENTREGUE: o dia em que o cliente recebeu, a baixa no
+ * sistema, a data combinada e se ficou no prazo (mesma régua do OTIF), e o
+ * histórico da viagem (reagendamentos e observação da conclusão).
+ */
+function QuadroEntregue({ entrega }: { entrega: Entrega }): React.ReactElement {
+  const recebeu = diaDe(entrega.dataEntregaReal) ?? diaDe(entrega.dataEntregue);
+  const combinada = entrega.dataPrometida || entrega.dataAgendada;
+  const atraso = recebeu ? diasEntre(combinada, recebeu) : 0;
+  const baixa = dataHora(entrega.dataEntregue);
+  const historico = (entrega.observacoes ?? '')
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+  return (
+    <div className="mt-3 rounded-xl border border-mata/30 bg-mata-claro/50 p-3 text-xs">
+      <p className="flex items-center gap-1.5 text-sm font-semibold text-mata-escuro">
+        <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+        Entregue em {recebeu ? formatarData(recebeu) : '—'}
+      </p>
+      <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-tinta-suave">
+        <dt>Data combinada</dt>
+        <dd className="font-semibold text-tinta">{formatarData(combinada)}</dd>
+        <dt>Prazo</dt>
+        <dd
+          className={`font-semibold ${atraso > 0 ? 'text-terra-escuro' : 'text-mata-escuro'}`}
+        >
+          {atraso > 0
+            ? `Atrasou ${atraso === 1 ? '1 dia' : `${atraso} dias`}`
+            : 'No prazo'}
+        </dd>
+        {baixa && (
+          <>
+            <dt>Baixa no sistema</dt>
+            <dd className="text-tinta">{baixa}</dd>
+          </>
+        )}
+      </dl>
+      {historico.length > 0 && (
+        <div className="mt-2 border-t border-mata/20 pt-2">
+          <p className="font-semibold text-tinta-suave">Histórico da viagem</p>
+          <ul className="mt-1 space-y-0.5 text-tinta">
+            {historico.map((linha, i) => (
+              <li key={i}>{linha}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Reagendamentos da viagem, com o motivo (Natália, 01/12/2026: "mostre o
+ * motivo do reagendamento quando clicar no card"). Do mais recente ao mais
+ * antigo.
+ */
+function QuadroReagendada({ entrega }: { entrega: Entrega }): React.ReactElement | null {
+  const lista = lerReagendamentos(entrega.observacoes).reverse();
+  if (lista.length === 0) return null;
+  return (
+    <div className="mt-3 rounded-xl border border-laranja/50 bg-laranja-claro p-3 text-xs">
+      <p className="flex items-center gap-1.5 text-sm font-semibold text-laranja-escuro">
+        <CalendarClock className="h-4 w-4 shrink-0" aria-hidden="true" />
+        {lista.length === 1 ? 'Reagendada' : `Reagendada ${lista.length} vezes`}
+      </p>
+      <ul className="mt-2 space-y-1.5">
+        {lista.map((r, i) => (
+          <li key={i} className="border-t border-laranja/20 pt-1.5 first:border-t-0 first:pt-0">
+            <p className="text-tinta">
+              De <strong>{r.de}</strong> para <strong>{r.para}</strong>
+              {r.quando && <span className="text-tinta-suave"> · em {r.quando}</span>}
+            </p>
+            <p className="text-tinta">
+              <span className="text-tinta-suave">Motivo: </span>
+              <span className="font-semibold">{r.motivo ?? 'não informado'}</span>
+            </p>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function mensagemDeErro(err: unknown, fallback: string): string {
   if (err instanceof ApiError) return err.message;
   if (err instanceof Error) return err.message;
@@ -338,6 +435,12 @@ export function EntregaDetalheModal({
                 </p>
               </div>
 
+              {/* Viagem entregue: quando o cliente recebeu, quando a baixa foi
+                  dada e se cumpriu a data combinada (a mesma régua do OTIF). */}
+              {entrega.status === 'entregue' && <QuadroEntregue entrega={entrega} />}
+
+              <QuadroReagendada entrega={entrega} />
+
               <div className="mt-3">
                 <div className="mb-1.5 flex items-baseline justify-between gap-2">
                   <h3 className="text-xs font-bold uppercase tracking-wide text-tinta-suave">
@@ -497,6 +600,7 @@ export function EntregaDetalheModal({
           enviando={concluirMutacao.isPending}
           erro={erroSub}
           onCancelar={fecharSub}
+          perguntarData
           onConfirmar={(conclusao) =>
             concluirMutacao.mutate({ id: entrega.id, conclusao })
           }

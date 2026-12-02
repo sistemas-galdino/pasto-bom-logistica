@@ -1,7 +1,7 @@
 // Limite de ENTREGAS por dia de um caminhão, por janela de vigência.
 //
 // Esta tela cadastra o TETO DE QUANTIDADE — "esse caminhão faz no máximo 5
-// entregas por dia entre 01/09 e 30/09".
+// viagens por dia entre 01/09 e 30/09".
 //
 // DESDE 27/08/2026 ELE É A ÚNICA TRAVA DE AGENDAMENTO. A tonelagem (capacidade
 // em kg do caminhão) deixou de recusar por decisão da Natália: "que ele não
@@ -51,7 +51,7 @@ function rotuloPeriodo(limite: LimiteEntregasCaminhao): string {
 }
 
 function rotuloTeto(max: number): string {
-  return max === 1 ? 'máx. 1 entrega/dia' : `máx. ${max} entregas/dia`;
+  return max === 1 ? 'máx. 1 viagem/dia' : `máx. ${max} viagens/dia`;
 }
 
 /** Aceita só inteiro positivo; devolve null quando não serve como teto. */
@@ -148,7 +148,7 @@ export function LimitesEntregaModal({
     }
     const max = lerMaxEntregas(maxEntregas);
     if (max === null) {
-      setErroForm('Informe o máximo de entregas por dia (inteiro maior que zero).');
+      setErroForm('Informe o máximo de viagens por dia (inteiro maior que zero).');
       return;
     }
     setErroForm(null);
@@ -172,7 +172,7 @@ export function LimitesEntregaModal({
       className="fixed inset-0 z-50 flex items-center justify-center bg-mata-escuro/30 p-4 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
-      aria-label={`Limite de entregas por dia — ${caminhao.nome}`}
+      aria-label={`Limite de viagens por dia — ${caminhao.nome}`}
       onMouseDown={(e) => {
         if (e.target === e.currentTarget && !enviando) onFechar();
       }}
@@ -185,7 +185,7 @@ export function LimitesEntregaModal({
             </span>
             <div>
               <h2 className="font-display text-lg font-semibold text-mata-escuro">
-                Entregas por dia — {caminhao.nome}
+                Viagens por dia — {caminhao.nome}
               </h2>
               <p className="text-sm text-tinta-suave">
                 Teto de quantidade por dia. Desde 09/2026 é a única regra que
@@ -379,7 +379,7 @@ export function LimitesEntregaModal({
 
             <div>
               <label htmlFor="limite-max" className={rotuloCls}>
-                Máximo de entregas por dia
+                Máximo de viagens por dia
               </label>
               <input
                 id="limite-max"

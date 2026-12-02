@@ -16,6 +16,9 @@ import type {
 const CARGO = 'cam-816';
 const OUTRO = 'cam-1620';
 
+// Número de carga único entre fixtures: a carga é do DIA e conta pelo número.
+let proximaCarga = 1;
+
 function ocupacao(
   caminhaoId: string,
   entregas: number,
@@ -29,6 +32,14 @@ function ocupacao(
     motoristaId: null,
     motoristaNome: null,
     entregas,
+    // Cada entrega como uma carga CHEIA: mantém a leitura antiga dos testes
+    // (1 pedido = 1 viagem) e zera a folga. A folga tem teste próprio abaixo.
+    cargas: Array.from({ length: entregas }, (_, i) => ({
+      numero: proximaCarga++,
+      pesoKg: 6_500,
+      pesoPendente: false,
+      entregas: 1,
+    })),
   };
 }
 
@@ -144,7 +155,7 @@ describe('vagaDoCaminhaoNoDia', () => {
     expect(v.estado).toBe('livre');
     expect(v.usadas).toBe(0);
     expect(v.livres).toBe(4);
-    expect(rotuloDaVaga(v)).toBe('0/4');
+    expect(rotuloDaVaga(v)).toBe('0/4 viagens');
   });
 
   it('teto 4 com 2 de manhã e 1 à tarde deixa 1 vaga, não 2', () => {
@@ -158,7 +169,7 @@ describe('vagaDoCaminhaoNoDia', () => {
     });
     expect(v.usadas).toBe(3);
     expect(v.livres).toBe(1);
-    expect(rotuloDaVaga(v)).toBe('3/4');
+    expect(rotuloDaVaga(v)).toBe('3/4 viagens');
   });
 
   it('fechar o teto é cheio, sem vaga', () => {
@@ -182,7 +193,7 @@ describe('vagaDoCaminhaoNoDia', () => {
     expect(v.estado).toBe('cheio');
     expect(v.excedido).toBe(true);
     expect(v.livres).toBe(0);
-    expect(rotuloDaVaga(v)).toBe('3/3 (5 marcadas)');
+    expect(rotuloDaVaga(v)).toBe('5/3 viagens (acima)');
   });
 
   it('sem janela cadastrada é sem_teto, e não cheio', () => {
@@ -313,5 +324,24 @@ describe('vagasDoDia', () => {
 
   it('frota vazia devolve lista vazia', () => {
     expect(vagasDoDia([], [], '2026-09-14', [])).toEqual([]);
+  });
+});
+
+describe("vagas por VIAGEM (02/12/2026)", () => {
+  it("viagens no limite com folga na última carga continua livre", () => {
+    const o = ocupacao(CARGO, 0);
+    o.entregas = 4;
+    o.cargas = [
+      { numero: 1, pesoKg: 6_500, pesoPendente: false, entregas: 2 },
+      { numero: 2, pesoKg: 4_500, pesoPendente: false, entregas: 2 },
+    ];
+    const v = vagaDoCaminhaoNoDia([slot("2026-09-14", "manha", [o])], [teto(CARGO, 2)], {
+      data: "2026-09-14",
+      caminhaoId: CARGO,
+    });
+    expect(v.usadas).toBe(2);
+    expect(v.estado).toBe("livre");
+    expect(v.folgaKg).toBe(2_000);
+    expect(rotuloDaVaga(v)).toBe("2/2 viagens · cabe 2 t");
   });
 });

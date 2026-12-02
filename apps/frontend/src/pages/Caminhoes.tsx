@@ -6,7 +6,7 @@
 //
 // Não existe excluir: desativar preserva o histórico dos pedidos já entregues.
 //
-// LIMITE DE ENTREGAS/DIA: o teto de QUANTIDADE de entregas por dia, por janela
+// LIMITE DE ENTREGAS/DIA: o teto de QUANTIDADE de viagens por dia, por janela
 // de vigência, é a ÚNICA regra que recusa agendamento. A capacidade em
 // toneladas continua cadastrada aqui e continua aparecendo na agenda — como
 // sinal, não como trava (decisão da Natália, 27/08/2026). Caminhão sem janela
@@ -202,8 +202,8 @@ export default function Caminhoes(): React.ReactElement {
           <div className="rounded-lg border border-trigo/40 bg-trigo-claro px-3 py-2.5 text-sm text-trigo-escuro">
             <strong className="font-semibold">
               {semTeto.length === 1
-                ? '1 caminhão ativo está sem teto de entregas por dia'
-                : `${semTeto.length} de ${ativos.length} caminhões ativos estão sem teto de entregas por dia`}
+                ? '1 caminhão ativo está sem teto de viagens por dia'
+                : `${semTeto.length} de ${ativos.length} caminhões ativos estão sem teto de viagens por dia`}
             </strong>
             {': '}
             {semTeto.map((c) => c.nome).join(', ')}. Nesses, nada limita a
@@ -280,7 +280,7 @@ export default function Caminhoes(): React.ReactElement {
                         ) : teto === null ? (
                           <span
                             className="inline-flex rounded-full bg-trigo-claro px-2.5 py-0.5 text-xs font-bold text-trigo-escuro"
-                            title="Este caminhão não tem limite de entregas por dia. Desde 09/2026 o peso não recusa mais agendamento — sem uma janela cadastrada, nada limita este caminhão."
+                            title="Este caminhão não tem limite de viagens por dia. Desde 09/2026 o peso não recusa mais agendamento — sem uma janela cadastrada, nada limita este caminhão."
                           >
                             sem teto
                           </span>
@@ -313,7 +313,7 @@ export default function Caminhoes(): React.ReactElement {
                               setErroAcao(null);
                               setLimitesDe(c);
                             }}
-                            title="Máximo de entregas por dia, por período."
+                            title="Máximo de viagens por dia (manhã e tarde somadas), em cada intervalo de datas."
                             className="flex items-center gap-1.5 rounded-lg border border-linha px-3 py-1.5 text-xs font-semibold text-tinta-suave transition hover:border-mata/30 hover:text-mata"
                           >
                             <CalendarClock
@@ -468,9 +468,9 @@ function CaminhaoModal({
                 {edicao ? 'Editar caminhão' : 'Novo caminhão'}
               </h2>
               <p className="text-sm text-tinta-suave">
-                A capacidade aparece na agenda como o quanto o caminhão já
-                leva. Ela não recusa agendamento — quem recusa é o teto de
-                entregas por dia.
+                A capacidade é o tamanho de cada viagem: os pedidos do dia
+                enchem uma carga até ela, e o que não cabe abre a próxima. O
+                teto de viagens por dia limita quantas cargas o caminhão faz.
               </p>
             </div>
           </div>

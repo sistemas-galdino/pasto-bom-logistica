@@ -54,6 +54,7 @@ import { SeletorPedidoPendente } from '../components/SeletorPedidoPendente';
 import {
   AcaoRotasCidade,
   chaveSlot,
+  DiaResumoModal,
   indexarRotasPorSlot,
   FaixaVagas,
   intervaloParaTela,
@@ -63,7 +64,7 @@ import {
   VisaoMes,
   VisaoSemana,
 } from '../components/agenda';
-import type { AlvoVaga, Visao } from '../components/agenda';
+import type { AlvoVaga, SituacaoAgenda, Visao } from '../components/agenda';
 import { useAuth } from '../auth/AuthProvider';
 import { invalidarAgendamento } from '../lib/cache';
 import { addDias, addMeses, hojeLocal, isoDeData } from '../lib/datas';
@@ -84,10 +85,16 @@ export default function Agendamento(): React.ReactElement {
   // caminhão tem essa semana?"). Mês serve para enxergar folga adiante.
   const [visao, setVisao] = useState<Visao>('semana');
   const [ancora, setAncora] = useState<Date>(() => hojeLocal());
+  // Abre sempre no que está agendado (Natália, 01/12/2026). Em "Entregues"
+  // a tela vira consulta: sem vagas, sem arrastar.
+  const [situacao, setSituacao] = useState<SituacaoAgenda>('agendadas');
+  const verEntregues = situacao === 'entregues';
   // null = TODOS os caminhões — ver a decisão comentada nas pílulas abaixo.
   const [caminhaoId, setCaminhaoId] = useState<string | null>(null);
   // Viagem cujo detalhe está aberto. A busca é sob demanda, dentro do modal.
   const [detalheId, setDetalheId] = useState<string | null>(null);
+  // Dia clicado no Mês: abre a janela do dia por cima (Natália, 01/12/2026).
+  const [diaAberto, setDiaAberto] = useState<string | null>(null);
 
   // O CAMINHO DA VAGA, em três passos e dois estados:
   //   vaga clicada  -> `vagaEscolhida` abre o seletor de pedidos
@@ -122,8 +129,8 @@ export default function Agendamento(): React.ReactElement {
   // calendário lá entra aqui com os dados prontos (e vice-versa), e um refetch
   // atualiza as duas telas. Backend novo: nenhum.
   const agendaQuery = useQuery({
-    queryKey: ['agenda', de, ate],
-    queryFn: ({ signal }) => api.agenda(de, ate, signal),
+    queryKey: ['agenda', de, ate, situacao],
+    queryFn: ({ signal }) => api.agenda(de, ate, signal, situacao),
   });
 
   // A frota vem no PRÓPRIO payload da agenda (AgendaResposta.caminhoes, frota
@@ -162,13 +169,13 @@ export default function Agendamento(): React.ReactElement {
   // desenham cartão — ver o comentário lá. Usa `slotsVisiveis`: quem filtrou um
   // caminhão não precisa da previsão dos outros.
   const idsClima = useMemo(() => {
-    if (visao === 'mes') return [];
+    if (visao === 'mes' || verEntregues) return [];
     const ids = new Set<string>();
     for (const slot of slotsVisiveis) {
       for (const e of slot.entregas) ids.add(e.pedidoId);
     }
     return [...ids].slice(0, 200);
-  }, [slotsVisiveis, visao]);
+  }, [slotsVisiveis, visao, verEntregues]);
 
   const idsClimaKey = useMemo(
     () => idsClima.slice().sort().join(','),
@@ -310,7 +317,7 @@ export default function Agendamento(): React.ReactElement {
    * uma?" tem sujeito.
    */
   function renderVagas(dataIso: string, variante: 'compacta' | 'completa') {
-    if (filtroAtivo === null) return null;
+    if (filtroAtivo === null || verEntregues) return null;
     return (
       <FaixaVagas
         data={dataIso}
@@ -340,6 +347,15 @@ export default function Agendamento(): React.ReactElement {
       />
     );
   }
+
+  // Canceladas por slot, para o mês (Natália, 01/12/2026).
+  const canceladasPorSlot = useMemo(() => {
+    const mapa = new Map<string, number>();
+    for (const c of agendaQuery.data?.canceladas ?? []) {
+      mapa.set(chaveSlot(c.data, c.periodo), c.total);
+    }
+    return mapa;
+  }, [agendaQuery.data]);
 
   const porSlot = useMemo(() => {
     const mapa = new Map<string, AgendaSlot>();
@@ -434,6 +450,8 @@ export default function Agendamento(): React.ReactElement {
         onNavegar={navegar}
         onHoje={() => setAncora(hojeLocal())}
         onVisao={setVisao}
+        situacao={situacao}
+        onSituacao={setSituacao}
       />
 
       <main className="min-h-0 flex-1 overflow-auto scroll-suave">
@@ -529,14 +547,14 @@ export default function Agendamento(): React.ReactElement {
               conclui que "faltou entrega no caminhão".
             */}
             <p className="flex items-start gap-2 text-xs lg:text-[11px] text-pedra">
-              <Info
-                className="mt-0.5 h-3.5 w-3.5 shrink-0"
-                aria-hidden="true"
-              />
-              Esta agenda mostra o que está AGENDADO (e o que já saiu em rota).
-              Entregas concluídas saem do calendário — para o histórico, use os
-              relatórios.
-            </p>
+                <Info
+                  className="mt-0.5 h-3.5 w-3.5 shrink-0"
+                  aria-hidden="true"
+                />
+                {verEntregues
+                  ? 'Mostrando o que já foi ENTREGUE no período (e as reservas concluídas).'
+                  : 'Mostrando o que está AGENDADO (e o que já saiu em rota). Para ver o que já foi entregue, use "Entregues".'}
+              </p>
 
             {/* A ROTA DE CIDADE NÃO ENTRA NESTA CONTA, e isto não é
                 esquecimento: uma semana que só tem rota realmente não tem
@@ -546,7 +564,7 @@ export default function Agendamento(): React.ReactElement {
             */}
             {/* Sem a faixa, o "+" da vaga some — e ele é a porta de entrada do
                 agendamento nesta tela. A linha diz para onde ela foi. */}
-            {filtroAtivo === null && podeEscrever && (
+            {filtroAtivo === null && podeEscrever && !verEntregues && (
               <p className="flex items-start gap-2 text-xs lg:text-[11px] text-tinta-suave">
                 <Truck
                   className="mt-0.5 h-3.5 w-3.5 shrink-0 text-pedra"
@@ -562,9 +580,13 @@ export default function Agendamento(): React.ReactElement {
                   className="h-4 w-4 text-pedra"
                   aria-hidden="true"
                 />
-                {nomeSelecionado === null
-                  ? 'Nada agendado neste período.'
-                  : `Nada agendado para ${nomeSelecionado} neste período.`}
+                {verEntregues
+                  ? nomeSelecionado === null
+                    ? 'Nada entregue neste período.'
+                    : `Nada entregue por ${nomeSelecionado} neste período.`
+                  : nomeSelecionado === null
+                    ? 'Nada agendado neste período.'
+                    : `Nada agendado para ${nomeSelecionado} neste período.`}
               </p>
             )}
 
@@ -598,6 +620,8 @@ export default function Agendamento(): React.ReactElement {
                 mesAtual={ancora.getMonth()}
                 isoHoje={isoHoje}
                 porSlot={porSlot}
+                canceladas={canceladasPorSlot}
+                onAbrirDia={setDiaAberto}
               />
             )}
 
@@ -610,7 +634,7 @@ export default function Agendamento(): React.ReactElement {
                 onAbrir={setDetalheId}
                 climaPorPedido={climaPorPedido}
                 renderVagas={(iso) => renderVagas(iso, 'compacta')}
-                onReordenar={podeEscrever ? reordenar : undefined}
+                onReordenar={podeEscrever && !verEntregues ? reordenar : undefined}
               />
             )}
 
@@ -629,13 +653,22 @@ export default function Agendamento(): React.ReactElement {
                   porSlot={porSlot}
                   onAbrir={setDetalheId}
                   climaPorPedido={climaPorPedido}
-                  onReordenar={podeEscrever ? reordenar : undefined}
+                  onReordenar={podeEscrever && !verEntregues ? reordenar : undefined}
                 />
               </>
             )}
           </div>
         )}
       </main>
+
+      {diaAberto !== null && (
+        <DiaResumoModal
+          data={diaAberto}
+          onFechar={() => setDiaAberto(null)}
+          onAbrirEntrega={setDetalheId}
+          pausado={detalheId !== null}
+        />
+      )}
 
       {detalheId !== null && (
         <EntregaDetalheModal

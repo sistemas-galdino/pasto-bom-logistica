@@ -3,6 +3,8 @@
 // no header Authorization de cada requisição.
 
 import type {
+  ViagensDoDia,
+  MotivoReagendamento,
   Pedido,
   Propriedade,
   ConfigResponse,
@@ -139,6 +141,8 @@ export interface FiltrosEntregas {
    * de dois meses atrás ali só empurra para fora o que precisa de atenção.
    */
   naoRealizadoDias?: number;
+  /** Inclui em qual carga do caminhão no dia cada viagem caiu (02/12/2026). */
+  comCarga?: boolean;
 }
 
 /** Corpo do agendamento de uma viagem. */
@@ -159,6 +163,10 @@ export interface CriarEntregaBody {
   pesos?: Record<string, number>;
   /** Recado de quem agendou (0027). */
   observacaoAgendamento?: string;
+  /** O cliente escolheu esta data (0028): a espera não conta como demora nossa. */
+  clientePediuData?: boolean;
+  /** Viagem escolhida (0029): número ou "nova"; ausente = a sugestão. */
+  viagem?: number | 'nova';
 }
 
 /**
@@ -171,8 +179,12 @@ export interface ReagendarEntregaBody {
   motoristaId?: string;
   caminhaoId?: string;
   motivo?: string;
+  /** Motivo da lista (0028); obrigatório quando a data muda. */
+  motivoReagendamento?: string;
   /** Reenvia o aviso ao cliente. Só faz efeito quando a data/período muda. */
   avisarCliente?: boolean;
+  /** Viagem escolhida (0029). */
+  viagem?: number | 'nova';
 }
 
 /** Filtros server-side da lista de PEDIDOS (todos opcionais). */
@@ -245,6 +257,7 @@ export const api = {
     if (filtros.naoRealizadoDias !== undefined) {
       params.set('naoRealizadoDias', String(filtros.naoRealizadoDias));
     }
+    if (filtros.comCarga) params.set('comCarga', '1');
     const qs = params.toString();
     return request<Entrega[]>(`/api/entregas${qs ? `?${qs}` : ''}`, { signal });
   },
@@ -463,6 +476,29 @@ export const api = {
   },
 
   /** Agenda uma viagem: data, período, motorista, caminhão e as quantidades. */
+  /** As viagens do caminhão no dia (0029) — seletor do agendamento. */
+  async listarViagens(
+    data: string,
+    caminhaoId: string,
+    ignorar?: string,
+    signal?: AbortSignal,
+  ): Promise<ViagensDoDia> {
+    const qs = new URLSearchParams({ data, caminhaoId });
+    if (ignorar) qs.set('ignorar', ignorar);
+    return request<ViagensDoDia>(`/api/viagens?${qs.toString()}`, { signal });
+  },
+
+  /** Troca a viagem de um pedido agendado (0029). Só logística. */
+  async trocarViagem(
+    entregaId: string,
+    viagem: number | 'nova',
+  ): Promise<Entrega> {
+    return request<Entrega>(
+      `/api/entregas/${encodeURIComponent(entregaId)}/viagem`,
+      { method: 'PATCH', body: { viagem } },
+    );
+  },
+
   async criarEntrega(body: CriarEntregaBody): Promise<Entrega> {
     return request<Entrega>('/api/entregas', { method: 'POST', body });
   },
@@ -483,6 +519,8 @@ export const api = {
       entregues?: Record<string, number>;
       restanteRecusado?: boolean;
       motivoRecusa?: string;
+      /** Só em entregue (0028): o dia em que o cliente recebeu; ausente = hoje. */
+      dataEntregaReal?: string;
     },
   ): Promise<Entrega> {
     return request<Entrega>(
@@ -629,6 +667,15 @@ export const api = {
     );
   },
 
+  /** Motivos de reagendamento (0028), ativos e na ordem. */
+  async listarMotivosReagendamento(
+    signal?: AbortSignal,
+  ): Promise<MotivoReagendamento[]> {
+    return request<MotivoReagendamento[]>('/api/motivos-reagendamento', {
+      signal,
+    });
+  },
+
   /** Cadastra um motivo de não entrega (somente logística). */
   async criarMotivo(descricao: string): Promise<MotivoNaoEntrega> {
     return request<MotivoNaoEntrega>('/api/motivos', {
@@ -667,8 +714,9 @@ export const api = {
     de: string,
     ate: string,
     signal?: AbortSignal,
+    situacao: 'agendadas' | 'entregues' = 'agendadas',
   ): Promise<AgendaResposta> {
-    const qs = `?de=${encodeURIComponent(de)}&ate=${encodeURIComponent(ate)}`;
+    const qs = `?de=${encodeURIComponent(de)}&ate=${encodeURIComponent(ate)}&situacao=${situacao}`;
     return request<AgendaResposta>(`/api/agenda${qs}`, { signal });
   },
 

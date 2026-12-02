@@ -62,11 +62,21 @@ export interface VagaCaminhaoDia {
   periodosBloqueados: PeriodoEntrega[];
   /** Os períodos que sobram para agendar. Vazio = dia bloqueado inteiro. */
   periodosLivres: PeriodoEntrega[];
+  /**
+   * Quanto ainda cabe na ÚLTIMA carga de um turno livre (kg), o maior dos dois;
+   * null sem capacidade ou sem carga aberta. Com as viagens no limite, é isso
+   * que ainda deixa agendar (02/12/2026).
+   */
+  folgaKg: number | null;
 }
 
 export interface OcupacaoCaminhaoDia {
   /** Entregas a cliente no DIA inteiro — é o número que o teto da 0020 conta. */
   entregasNoDia: number;
+  /** VIAGENS (cargas) do caminhão no dia — o que o limite conta desde 02/12/2026. */
+  viagensNoDia: number;
+  /** Folga da última carga de cada turno (kg). */
+  folgaPorPeriodo: Partial<Record<PeriodoEntrega, number>>;
   /** Peso já marcado no SLOT pedido (entregas + reservas daquele turno). */
   usadoKgNoSlot: number;
   /** Capacidade publicada pela agenda; 0 = desconhecida (caminhão fora da frota). */
@@ -92,6 +102,9 @@ export function ocupacaoDoCaminhaoNoDia(
   alvo: { data: string; caminhaoId: string; periodo?: PeriodoEntrega },
 ): OcupacaoCaminhaoDia {
   let entregasNoDia = 0;
+  const numerosNoDia = new Set<number>();
+  let folgaUltima: { numero: number; folga: number } | null = null;
+  const folgaPorPeriodo: Partial<Record<PeriodoEntrega, number>> = {};
   let usadoKgNoSlot = 0;
   let capacidadeKg = 0;
   const bloqueados = new Set<PeriodoEntrega>();
@@ -102,6 +115,17 @@ export function ocupacaoDoCaminhaoNoDia(
     for (const o of slot.ocupacao) {
       if (o.caminhaoId !== alvo.caminhaoId) continue;
       entregasNoDia += o.entregas;
+      const cargas = o.cargas ?? [];
+      // A carga pode aparecer nos dois turnos (ela não recomeça na troca):
+      // conta pelo NÚMERO, uma vez só.
+      for (const c of cargas) numerosNoDia.add(c.numero);
+      const ultima = cargas[cargas.length - 1];
+      if (ultima && o.capacidadeKg > 0) {
+        folgaPorPeriodo[slot.periodo] = Math.max(0, o.capacidadeKg - ultima.pesoKg);
+        if (folgaUltima === null || ultima.numero > folgaUltima.numero) {
+          folgaUltima = { numero: ultima.numero, folga: Math.max(0, o.capacidadeKg - ultima.pesoKg) };
+        }
+      }
       if (o.capacidadeKg > 0) capacidadeKg = o.capacidadeKg;
       if (alvo.periodo !== undefined && slot.periodo === alvo.periodo) {
         usadoKgNoSlot += o.usadoKg;
@@ -114,8 +138,15 @@ export function ocupacaoDoCaminhaoNoDia(
     }
   }
 
+  // Sequência única no dia: o pedido novo cai na ÚLTIMA carga do dia (ou na
+  // de um turno vazio depois dela), então a folga que vale é a dela.
+  if (folgaUltima !== null) {
+    for (const p of PERIODOS) folgaPorPeriodo[p] = folgaUltima.folga;
+  }
   return {
     entregasNoDia,
+    viagensNoDia: numerosNoDia.size,
+    folgaPorPeriodo,
     usadoKgNoSlot,
     capacidadeKg,
     periodosBloqueados: PERIODOS.filter((p) => bloqueados.has(p)),
@@ -136,8 +167,14 @@ export function vagaDoCaminhaoNoDia(
   const periodosLivres = PERIODOS.filter(
     (p) => !ocupacao.periodosBloqueados.includes(p),
   );
-  const excedido = max !== null && ocupacao.entregasNoDia > max;
-  const restantes = max === null ? 0 : Math.max(0, max - ocupacao.entregasNoDia);
+  // Desde 02/12/2026 a vaga é de VIAGEM (carga), não de pedido.
+  const usadas = ocupacao.viagensNoDia;
+  const excedido = max !== null && usadas > max;
+  const restantes = max === null ? 0 : Math.max(0, max - usadas);
+  const folgas = periodosLivres
+    .map((p) => ocupacao.folgaPorPeriodo[p])
+    .filter((f): f is number => f !== undefined);
+  const folgaKg = folgas.length > 0 ? Math.max(...folgas) : null;
 
   // A ORDEM DESTES TESTES É A REGRA. O bloqueio vem primeiro porque é a trava
   // mais forte: caminhão na oficina o dia inteiro não tem vaga nenhuma, tenha o
@@ -145,19 +182,22 @@ export function vagaDoCaminhaoNoDia(
   let estado: EstadoVaga;
   if (periodosLivres.length === 0) estado = 'bloqueado';
   else if (max === null) estado = 'sem_teto';
-  else if (restantes === 0) estado = 'cheio';
+  // Viagens no limite, mas a última carga ainda tem espaço: dá para agendar
+  // pedido que caiba nela — quem decide é o peso do pedido, no modal.
+  else if (restantes === 0 && !(folgaKg !== null && folgaKg > 0)) estado = 'cheio';
   else estado = 'livre';
 
   return {
     caminhaoId: alvo.caminhaoId,
     data: alvo.data,
-    usadas: ocupacao.entregasNoDia,
+    usadas,
     max,
     livres: estado === 'livre' ? restantes : 0,
     excedido,
     estado,
     periodosBloqueados: ocupacao.periodosBloqueados,
     periodosLivres,
+    folgaKg,
   };
 }
 
@@ -198,6 +238,10 @@ export function rotuloDaVaga(vaga: VagaCaminhaoDia): string {
     const n = vaga.usadas;
     return `${n} ${n === 1 ? 'viagem' : 'viagens'} · sem teto`;
   }
-  if (vaga.excedido) return `${vaga.max}/${vaga.max} (${vaga.usadas} marcadas)`;
-  return `${vaga.usadas}/${vaga.max}`;
+  if (vaga.excedido) return `${vaga.usadas}/${vaga.max} viagens (acima)`;
+  if (vaga.max !== null && vaga.usadas >= vaga.max && vaga.folgaKg !== null && vaga.folgaKg > 0) {
+    const t = (Math.floor(vaga.folgaKg / 100) / 10).toString().replace('.', ',');
+    return `${vaga.usadas}/${vaga.max} viagens · cabe ${t} t`;
+  }
+  return `${vaga.usadas}/${vaga.max} viagens`;
 }

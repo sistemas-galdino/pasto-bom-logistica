@@ -36,7 +36,7 @@ import {
   Undo2,
   X,
 } from 'lucide-react';
-import type { Entrega, PeriodoEntrega } from '@pastobom/shared';
+import type { Entrega, PeriodoEntrega, Reserva } from '@pastobom/shared';
 import { api, ApiError } from '../lib/api';
 import { useAuth } from '../auth/AuthProvider';
 import { pilulaFiltro } from '../lib/pilula';
@@ -46,27 +46,46 @@ import { rotuloAcaoEntrega } from '../components/status';
 import { TagPedido } from '../components/TagPedido';
 
 /**
- * Grupos exibidos. 'sem' cobre o pedido agendado sem turno definido; 'atrasado'
- * é o grupo único da visão de atrasados — ali o turno não ajuda (são vários
- * dias), o que importa é a data de cada pedido, que vai no próprio cartão.
+ * Como a tela se organiza (Natália, 02/12/2026): os TURNOS (manhã e tarde)
+ * voltaram, e dentro de cada turno a fila é POR VIAGEM montada — um card por
+ * viagem, fechado, que abre os clientes. Viagem que atravessa os dois turnos
+ * aparece nos dois, cada um com os pedidos daquele turno.
  */
-type ChaveGrupo = PeriodoEntrega | 'sem' | 'atrasado';
+type ChaveTurno = PeriodoEntrega | 'sem' | 'atrasado';
 
-const GRUPOS: ChaveGrupo[] = ['atrasado', 'manha', 'tarde', 'sem'];
+const TURNOS: ChaveTurno[] = ['atrasado', 'manha', 'tarde', 'sem'];
 
-const GRUPO_ROTULO: Record<ChaveGrupo, string> = {
+const TURNO_ROTULO: Record<ChaveTurno, string> = {
   manha: 'Manhã',
   tarde: 'Tarde',
   sem: 'Sem período definido',
   atrasado: 'Atrasados',
 };
 
-const GRUPO_BADGE: Record<ChaveGrupo, string> = {
+const TURNO_BADGE: Record<ChaveTurno, string> = {
   manha: 'bg-folha-claro text-mata',
   tarde: 'bg-trigo-claro text-trigo-escuro',
   sem: 'bg-creme-100 text-tinta-suave',
   atrasado: 'bg-brasa-claro text-brasa-escuro',
 };
+
+/** Uma viagem montada dentro de um turno. */
+interface ViagemSecao {
+  chave: string;
+  titulo: string;
+  detalhe: string;
+  lista: Entrega[];
+  /** Parâmetros da impressão desta viagem (a viagem INTEIRA, os dois turnos). */
+  imprimir: Record<string, string>;
+}
+
+interface TurnoSecao {
+  chave: ChaveTurno;
+  viagens: ViagemSecao[];
+  lista: Entrega[];
+  /** Reservas de caminhão do turno: aparecem mesmo sem produto (02/12). */
+  reservas: Reserva[];
+}
 
 /** O que a tela está mostrando: um dia específico ou a fila de atrasados. */
 type Selecao = { tipo: 'dia'; iso: string } | { tipo: 'atrasados' };
@@ -124,6 +143,19 @@ export default function Separacao(): React.ReactElement {
   }));
   // null = "Todos os caminhões". Guarda o NOME do caminhão (ou SEM_CAMINHAO).
   const [caminhao, setCaminhao] = useState<string | null>(null);
+  // Como a fila se organiza (02/12/2026): por turno (o de sempre), por VIAGEM
+  // (a carga do caminhão — é como o caminhão é montado no pátio) ou por
+  // MOTORISTA.
+  // Viagens abertas (o card começa fechado; um toque abre os clientes).
+  const [abertas, setAbertas] = useState<Set<string>>(() => new Set());
+  function alternarViagem(chave: string): void {
+    setAbertas((atual) => {
+      const novo = new Set(atual);
+      if (novo.has(chave)) novo.delete(chave);
+      else novo.add(chave);
+      return novo;
+    });
+  }
   const [erro, setErro] = useState<string | null>(null);
   // Viagem esperando confirmação de "pôr em rota" (pedido dela: "aí ele já
   // separou naquela mesma tela, ele já consegue pôr em rota").
@@ -150,10 +182,25 @@ export default function Separacao(): React.ReactElement {
 
   // QueryKey própria, mas sob o prefixo ['pedidos'] — as mutações invalidam o
   // prefixo, então o quadro de entregas também se atualiza junto.
+  // RESERVAS de caminhão do dia (Natália, 02/12/2026): "reserva também tem que
+  // aparecer na separação, mesmo sem produto para separar" — a observação
+  // dela diz o que vai.
+  const reservasQuery = useQuery({
+    queryKey: [
+      'reservas',
+      'separacao',
+      selecao.tipo === 'dia' ? selecao.iso : 'atrasados',
+    ],
+    queryFn: ({ signal }) =>
+      selecao.tipo === 'dia'
+        ? api.listarReservas({ de: selecao.iso, ate: selecao.iso }, signal)
+        : Promise.resolve([] as Reserva[]),
+  });
+
   const pedidosQuery = useQuery({
     queryKey: ['entregas', 'separacao'],
     queryFn: ({ signal }) =>
-      api.listarEntregas({ status: ['agendada'] }, signal),
+      api.listarEntregas({ status: ['agendada'], comCarga: true }, signal),
   });
 
   function aoFalhar(e: unknown): void {
@@ -173,6 +220,18 @@ export default function Separacao(): React.ReactElement {
       api.definirSeparacaoItemEntrega(v.pedidoId, v.itemId, v.separado),
     onSuccess: aoConcluir,
     onError: aoFalhar,
+  });
+
+  // OK na VIAGEM inteira (carga): uma chamada por pedido, nas mesmas rotas.
+  const viagemMut = useMutation({
+    mutationFn: async (lista: Entrega[]) => {
+      for (const e of lista) await api.definirSeparacaoEntrega(e.id, true);
+    },
+    onSuccess: aoConcluir,
+    onError: async (e: unknown) => {
+      aoFalhar(e);
+      await queryClient.invalidateQueries({ queryKey: ['entregas'] });
+    },
   });
 
   const pedidoMut = useMutation({
@@ -244,36 +303,101 @@ export default function Separacao(): React.ReactElement {
     () =>
       caminhaoAtivo === null
         ? daSelecao
-        : daSelecao.filter((p) => (p.caminhaoNome || SEM_CAMINHAO) === caminhaoAtivo),
+        : daSelecao.filter(
+            (p) => (p.caminhaoNome || SEM_CAMINHAO) === caminhaoAtivo,
+          ),
     [daSelecao, caminhaoAtivo],
   );
 
-  const grupos = useMemo(() => {
-    const mapa = new Map<ChaveGrupo, Entrega[]>();
-    for (const p of doDia) {
-      // Em atrasados, turno não organiza nada (são dias diferentes): tudo cai
-      // num grupo só e cada cartão mostra a sua data.
-      const chave: ChaveGrupo =
-        selecao.tipo === 'atrasados' ? 'atrasado' : (p.periodo ?? 'sem');
-      const lista = mapa.get(chave);
-      if (lista) lista.push(p);
-      else mapa.set(chave, [p]);
-    }
-    for (const lista of mapa.values()) {
-      lista.sort((a, b) => {
-        // Atrasados: o mais antigo primeiro — é o que está esperando há mais tempo.
-        if (selecao.tipo === 'atrasados') {
-          const porData = (a.dataAgendada ?? '').localeCompare(
-            b.dataAgendada ?? '',
-          );
-          if (porData !== 0) return porData;
-        }
-        // Cliente: é assim que o almoxarifado procura na prateleira.
-        return a.clienteNome.localeCompare(b.clienteNome, 'pt-BR');
+  /**
+   * Turno → viagem montada → pedidos. A viagem vem do servidor (?comCarga=1,
+   * cargas.ts, com a escolha gravada no agendamento — 0029).
+   */
+  const turnos = useMemo((): TurnoSecao[] => {
+    const porCliente = (a: Entrega, b: Entrega) =>
+      a.clienteNome.localeCompare(b.clienteNome, 'pt-BR');
+    const mapa = new Map<
+      ChaveTurno,
+      Map<string, ViagemSecao & { ordem: string }>
+    >();
+    for (const e of doDia) {
+      const turno: ChaveTurno =
+        selecao.tipo === 'atrasados' ? 'atrasado' : (e.periodo ?? 'sem');
+      const cam = e.caminhaoNome || SEM_CAMINHAO;
+      const n = e.carga?.numero ?? null;
+      const chave = `${turno}|${e.dataAgendada}|${cam}|${n ?? '-'}`;
+      const viagens = mapa.get(turno) ?? new Map();
+      mapa.set(turno, viagens);
+      const atual = viagens.get(chave);
+      if (atual) {
+        atual.lista.push(e);
+        continue;
+      }
+      viagens.set(chave, {
+        chave,
+        ordem: `${cam === SEM_CAMINHAO ? '~' : cam}|${e.dataAgendada}|${String(n ?? 99).padStart(2, '0')}`,
+        titulo: `${cam}${n !== null ? ` · ${n}ª viagem` : ''}${
+          selecao.tipo === 'atrasados'
+            ? ` · ${formatarDataCurta(e.dataAgendada)}`
+            : ''
+        }`,
+        detalhe: [
+          e.motoristaNome || 'Sem motorista',
+          e.carga
+            ? `${formatarPeso(e.carga.pesoKg)}${e.carga.capacidadeKg > 0 ? ` de ${formatarPeso(e.carga.capacidadeKg)}` : ''}`
+            : null,
+        ]
+          .filter(Boolean)
+          .join(' · '),
+        lista: [e],
+        imprimir: {
+          caminhao: cam,
+          dataViagem: e.dataAgendada,
+          // A folha é a do CARD: esta viagem NESTE turno (Natália, 02/12).
+          ...(e.periodo ? { turno: e.periodo } : {}),
+          ...(n !== null ? { carga: String(n) } : {}),
+        },
       });
     }
-    return mapa;
-  }, [doDia, selecao.tipo]);
+    const reservasDoDia = (reservasQuery.data ?? []).filter(
+      (rv) =>
+        rv.status === 'ativa' &&
+        rv.concluidaEm === null &&
+        (caminhaoAtivo === null ||
+          (rv.caminhaoNome || SEM_CAMINHAO) === caminhaoAtivo),
+    );
+    return TURNOS.flatMap((chave) => {
+      const viagens = mapa.get(chave) ?? new Map();
+      const reservas = reservasDoDia.filter((rv) => rv.periodo === chave);
+      if (viagens.size === 0 && reservas.length === 0) return [];
+      const lista = [...viagens.values()]
+        .sort((a, b) => a.ordem.localeCompare(b.ordem, 'pt-BR'))
+        .map(({ ordem: _o, ...v }) => ({
+          ...v,
+          lista: v.lista.sort(porCliente),
+        }));
+      return [
+        {
+          chave,
+          viagens: lista,
+          lista: lista.flatMap((v) => v.lista),
+          reservas,
+        },
+      ];
+    });
+  }, [doDia, selecao.tipo, reservasQuery.data, caminhaoAtivo]);
+  const totalReservas = turnos.reduce((n, t) => n + t.reservas.length, 0);
+
+  /** Abre a impressão com a seleção da tela e o recorte da seção. */
+  function abrirImpressao(extra: Record<string, string> = {}): void {
+    const p = new URLSearchParams();
+    if (selecao.tipo === 'atrasados') p.set('modo', 'atrasados');
+    else p.set('dia', selecao.iso);
+    if (caminhaoAtivo !== null && !extra.caminhao)
+      p.set('caminhao', caminhaoAtivo);
+    for (const [k, v] of Object.entries(extra)) p.set(k, v);
+    window.open(`/separacao/imprimir?${p.toString()}`, '_blank');
+  }
 
   const total = doDia.length;
   const prontos = doDia.filter(estaSeparado).length;
@@ -332,7 +456,9 @@ export default function Separacao(): React.ReactElement {
             <button
               type="button"
               onClick={() => escolherSelecao({ tipo: 'dia', iso: isoHoje })}
-              className={botaoDia(selecao.tipo === 'dia' && selecao.iso === isoHoje)}
+              className={botaoDia(
+                selecao.tipo === 'dia' && selecao.iso === isoHoje,
+              )}
             >
               Hoje
             </button>
@@ -374,13 +500,7 @@ export default function Separacao(): React.ReactElement {
               de um filtro que já caiu. */}
           <button
             type="button"
-            onClick={() => {
-              const p = new URLSearchParams();
-              if (selecao.tipo === 'atrasados') p.set('modo', 'atrasados');
-              else p.set('dia', selecao.iso);
-              if (caminhaoAtivo !== null) p.set('caminhao', caminhaoAtivo);
-              window.open(`/separacao/imprimir?${p.toString()}`, '_blank');
-            }}
+            onClick={() => abrirImpressao({ agrupar: 'viagem' })}
             disabled={total === 0}
             title="Abre a lista em papel numa aba nova. O PDF sai pelo diálogo de impressão (Salvar como PDF)."
             className="inline-flex items-center gap-1.5 rounded-lg border border-linha bg-papel px-2.5 py-1 text-tinta-suave transition hover:border-mata/30 hover:text-mata disabled:cursor-not-allowed disabled:opacity-50"
@@ -484,7 +604,7 @@ export default function Separacao(): React.ReactElement {
               </div>
             )}
 
-            {total === 0 ? (
+            {total === 0 && totalReservas === 0 ? (
               <div className="flex flex-col items-center justify-center gap-2 rounded-xl2 border border-dashed border-linha bg-papel/60 py-14 text-center">
                 <CalendarDays
                   className="h-6 w-6 text-pedra"
@@ -504,54 +624,206 @@ export default function Separacao(): React.ReactElement {
                 </p>
               </div>
             ) : (
-              GRUPOS.map((chave) => {
-                const lista = grupos.get(chave) ?? [];
-                if (lista.length === 0) return null;
-                const prontosGrupo = lista.filter(estaSeparado).length;
-
+              turnos.map((turno) => {
+                const prontosTurno = turno.lista.filter(estaSeparado).length;
                 return (
-                  <section key={chave}>
+                  <section key={turno.chave}>
                     <div className="mb-2.5 flex items-center gap-2">
                       <span
-                        className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-bold ${GRUPO_BADGE[chave]}`}
+                        className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-bold ${TURNO_BADGE[turno.chave]}`}
                       >
-                        {GRUPO_ROTULO[chave]}
+                        {TURNO_ROTULO[turno.chave]}
                       </span>
                       <span className="text-xs text-tinta-suave">
-                        {prontosGrupo}/{lista.length} separados
+                        {turno.viagens.length === 1
+                          ? '1 viagem'
+                          : `${turno.viagens.length} viagens`}{' '}
+                        · {prontosTurno}/{turno.lista.length} separados
                       </span>
                       <span className="h-px flex-1 bg-linha" />
                     </div>
 
-                    <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-                      {lista.map((pedido) => (
-                        <CartaoSeparacao
-                          key={pedido.id}
-                          pedido={pedido}
-                          mostrarData={selecao.tipo === 'atrasados'}
-                          ocupado={ocupado(pedido.id)}
-                          onToggleItem={(itemId, separado) => {
-                            setErro(null);
-                            itemMut.mutate({
-                              pedidoId: pedido.id,
-                              itemId,
-                              separado,
-                            });
-                          }}
-                          onDefinirPedido={(separado) => {
-                            setErro(null);
-                            pedidoMut.mutate({ pedidoId: pedido.id, separado });
-                          }}
-                          onPorEmRota={
-                            podeEscrever
-                              ? () => {
-                                  setErroEmRota(null);
-                                  setEmRota(pedido);
-                                }
-                              : undefined
-                          }
-                        />
+                    <div className="space-y-3">
+                      {turno.reservas.map((rv) => (
+                        <div
+                          key={rv.id}
+                          className="rounded-xl2 border border-dashed border-mata/60 bg-creme-50 px-5 py-4"
+                        >
+                          <div className="flex flex-wrap items-center gap-3">
+                            <TruckIcon
+                              className="h-5 w-5 shrink-0 text-pedra"
+                              aria-hidden="true"
+                            />
+                            <div className="min-w-0 flex-1">
+                              <p className="font-display text-base font-semibold text-mata-escuro">
+                                Reserva de caminhão · {rv.servico}
+                              </p>
+                              <p className="text-sm text-tinta-suave">
+                                {[
+                                  rv.caminhaoNome || 'Sem caminhão',
+                                  rv.motoristaNome || 'Sem motorista',
+                                  rv.fornecedorNome,
+                                  rv.cidade,
+                                  rv.pesoPrevistoKg !== null
+                                    ? formatarPeso(rv.pesoPrevistoKg)
+                                    : null,
+                                ]
+                                  .filter(Boolean)
+                                  .join(' · ')}
+                              </p>
+                            </div>
+                            <span className="rounded-full bg-creme-100 px-3 py-1 text-sm font-semibold text-tinta-suave">
+                              sem pedido
+                            </span>
+                          </div>
+                          {(rv.observacoes || rv.produtos) && (
+                            <div className="mt-2 rounded-lg border border-linha bg-papel px-3 py-2 text-sm text-tinta">
+                              {rv.produtos && (
+                                <p>
+                                  <span className="font-semibold">
+                                    Produtos:{' '}
+                                  </span>
+                                  {rv.produtos}
+                                </p>
+                              )}
+                              {rv.observacoes && (
+                                <p className="whitespace-pre-wrap">
+                                  <span className="font-semibold">
+                                    Observação:{' '}
+                                  </span>
+                                  {rv.observacoes}
+                                </p>
+                              )}
+                            </div>
+                          )}
+                        </div>
                       ))}
+                      {turno.viagens.map((v) => {
+                        const aberta = abertas.has(v.chave);
+                        const prontos = v.lista.filter(estaSeparado).length;
+                        const faltando = v.lista.filter(
+                          (e) => !estaSeparado(e),
+                        );
+                        const completa = prontos === v.lista.length;
+                        return (
+                          <div
+                            key={v.chave}
+                            className="rounded-xl2 border border-linha bg-papel shadow-carta"
+                          >
+                            <div className="flex flex-wrap items-center gap-3 px-5 py-4">
+                              <button
+                                type="button"
+                                onClick={() => alternarViagem(v.chave)}
+                                aria-expanded={aberta}
+                                className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                              >
+                                <span
+                                  aria-hidden="true"
+                                  className={`inline-block text-xl leading-none text-mata transition-transform ${aberta ? 'rotate-90' : ''}`}
+                                >
+                                  ›
+                                </span>
+                                <TruckIcon
+                                  className="h-5 w-5 shrink-0 text-pedra"
+                                  aria-hidden="true"
+                                />
+                                <span className="min-w-0">
+                                  <span className="block truncate font-display text-base font-semibold text-mata-escuro">
+                                    {v.titulo}
+                                  </span>
+                                  <span className="block truncate text-sm text-tinta-suave">
+                                    {v.detalhe} ·{' '}
+                                    {v.lista.length === 1
+                                      ? '1 cliente'
+                                      : `${v.lista.length} clientes`}
+                                  </span>
+                                </span>
+                              </button>
+                              <span
+                                className={`rounded-full px-3 py-1 text-sm font-semibold ${
+                                  completa
+                                    ? 'bg-mata-claro text-mata-escuro'
+                                    : 'bg-trigo-claro text-trigo-escuro'
+                                }`}
+                              >
+                                {prontos}/{v.lista.length} separados
+                              </span>
+                              {faltando.length > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setErro(null);
+                                    viagemMut.mutate(faltando);
+                                  }}
+                                  disabled={viagemMut.isPending}
+                                  className="inline-flex items-center gap-1.5 rounded-lg bg-mata px-3.5 py-2 text-sm font-bold text-creme-50 transition hover:bg-mata-escuro disabled:opacity-60"
+                                >
+                                  <Check
+                                    className="h-4 w-4"
+                                    aria-hidden="true"
+                                  />
+                                  {viagemMut.isPending
+                                    ? 'Gravando…'
+                                    : 'OK na separação'}
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  abrirImpressao({
+                                    ...v.imprimir,
+                                    agrupar: 'viagem',
+                                  })
+                                }
+                                title="Imprime a folha desta viagem, separada por cliente"
+                                className="inline-flex items-center gap-1.5 rounded-lg border border-linha bg-papel px-3.5 py-2 text-sm font-semibold text-tinta-suave transition hover:border-mata/30 hover:text-mata"
+                              >
+                                <Printer
+                                  className="h-4 w-4"
+                                  aria-hidden="true"
+                                />
+                                Imprimir
+                              </button>
+                            </div>
+
+                            {aberta && (
+                              <div className="grid grid-cols-1 gap-4 border-t border-linha p-4 xl:grid-cols-2">
+                                {v.lista.map((pedido) => (
+                                  <CartaoSeparacao
+                                    key={pedido.id}
+                                    pedido={pedido}
+                                    mostrarData={selecao.tipo === 'atrasados'}
+                                    ocupado={ocupado(pedido.id)}
+                                    onToggleItem={(itemId, separado) => {
+                                      setErro(null);
+                                      itemMut.mutate({
+                                        pedidoId: pedido.id,
+                                        itemId,
+                                        separado,
+                                      });
+                                    }}
+                                    onDefinirPedido={(separado) => {
+                                      setErro(null);
+                                      pedidoMut.mutate({
+                                        pedidoId: pedido.id,
+                                        separado,
+                                      });
+                                    }}
+                                    onPorEmRota={
+                                      podeEscrever
+                                        ? () => {
+                                            setErroEmRota(null);
+                                            setEmRota(pedido);
+                                          }
+                                        : undefined
+                                    }
+                                  />
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
                     </div>
                   </section>
                 );
@@ -633,12 +905,18 @@ function CartaoSeparacao({
             {pedido.clienteNome || pedido.clienteCodigo || 'Cliente'}
           </h3>
           <p className="mt-0.5 flex items-center gap-1 text-xs text-tinta-suave">
-            <MapPin className="h-3.5 w-3.5 shrink-0 text-pedra" aria-hidden="true" />
+            <MapPin
+              className="h-3.5 w-3.5 shrink-0 text-pedra"
+              aria-hidden="true"
+            />
             <span className="truncate">{local || '—'}</span>
           </p>
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1">
-          <TagPedido numero={pedido.orixNumero} parcial={pedido.pedidoParcial} />
+          <TagPedido
+            numero={pedido.orixNumero}
+            parcial={pedido.pedidoParcial}
+          />
           {mostrarData && pedido.dataAgendada && (
             <span
               title="Data para a qual esta entrega foi agendada"
@@ -662,13 +940,19 @@ function CartaoSeparacao({
       {/* Motorista · caminhão · peso */}
       <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-linha/70 pt-2 text-xs text-tinta-suave">
         <span className="flex min-w-0 items-center gap-1">
-          <User className="h-3.5 w-3.5 shrink-0 text-pedra" aria-hidden="true" />
+          <User
+            className="h-3.5 w-3.5 shrink-0 text-pedra"
+            aria-hidden="true"
+          />
           <span className="truncate">
             {pedido.motoristaNome || 'Sem motorista'}
           </span>
         </span>
         <span className="flex min-w-0 items-center gap-1">
-          <Truck className="h-3.5 w-3.5 shrink-0 text-pedra" aria-hidden="true" />
+          <Truck
+            className="h-3.5 w-3.5 shrink-0 text-pedra"
+            aria-hidden="true"
+          />
           <span className="truncate">{pedido.caminhaoNome || '—'}</span>
         </span>
         {pedido.pesoTotalKg !== null ? (

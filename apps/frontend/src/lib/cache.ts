@@ -15,7 +15,7 @@ import type { QueryClient } from '@tanstack/react-query';
 
 /** Derruba tudo o que um agendamento (ou uma reserva) muda. Por PREFIXO. */
 export function invalidarAgendamento(queryClient: QueryClient): void {
-  for (const chave of ['pedidos', 'entregas', 'agenda', 'reservas']) {
+  for (const chave of ['pedidos', 'entregas', 'agenda', 'reservas', 'viagens']) {
     void queryClient.invalidateQueries({ queryKey: [chave] });
   }
 }

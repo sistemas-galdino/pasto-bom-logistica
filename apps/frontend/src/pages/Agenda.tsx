@@ -6,9 +6,8 @@
 // está em cada caminhão (é assim que o vendedor decide se "cabe mais uma").
 //
 // SOMENTE LEITURA das entregas, para todos os papéis: quem agenda é a
-// logística, na tela de Agendamento. A única ação de escrita que mora aqui é o
-// cadastro de ROTA DE CIDADE — e ele só aparece para a logística, porque a rota
-// é um letreiro do calendário e não uma viagem (ver AcaoRotasCidade).
+// logística, na tela de Agendamento — onde também mora o cadastro de ROTA DE
+// CIDADE (Natália, 01/12/2026). Aqui as rotas só aparecem como chips.
 //
 // Fuso: as datas vêm como 'YYYY-MM-DD'. Toda conversão passa por dataDeIso/
 // isoDeData (Date local) — `new Date('YYYY-MM-DD')` viraria UTC e volta um dia.
@@ -26,8 +25,8 @@ import { expandirRotasCidade } from '@pastobom/shared';
 import { api } from '../lib/api';
 import { EntregaDetalheModal } from '../components/EntregaDetalheModal';
 import {
-  AcaoRotasCidade,
   chaveSlot,
+  DiaResumoModal,
   indexarRotasPorSlot,
   intervaloParaTela,
   NavegadorPeriodo,
@@ -36,7 +35,7 @@ import {
   VisaoMes,
   VisaoSemana,
 } from '../components/agenda';
-import type { Visao } from '../components/agenda';
+import type { SituacaoAgenda, Visao } from '../components/agenda';
 import { ehCelular } from '../lib/tela';
 import { addDias, addMeses, hojeLocal, isoDeData } from '../lib/datas';
 
@@ -45,6 +44,8 @@ export default function Agenda(): React.ReactElement {
   // não cabe na tela. No computador segue a Semana.
   const [visao, setVisao] = useState<Visao>(() => (ehCelular() ? 'dia' : 'semana'));
   const [ancora, setAncora] = useState<Date>(() => hojeLocal());
+  // Abre sempre no que está agendado (Natália, 01/12/2026).
+  const [situacao, setSituacao] = useState<SituacaoAgenda>('agendadas');
 
   const ancoraIso = isoDeData(ancora);
   const intervalo = useMemo(
@@ -56,11 +57,22 @@ export default function Agenda(): React.ReactElement {
 
   // Viagem cujo detalhe está aberto. A busca é sob demanda, dentro do modal.
   const [detalheId, setDetalheId] = useState<string | null>(null);
+  // Dia clicado no Mês: abre a janela do dia por cima (Natália, 01/12/2026).
+  const [diaAberto, setDiaAberto] = useState<string | null>(null);
 
   const agendaQuery = useQuery({
-    queryKey: ['agenda', de, ate],
-    queryFn: ({ signal }) => api.agenda(de, ate, signal),
+    queryKey: ['agenda', de, ate, situacao],
+    queryFn: ({ signal }) => api.agenda(de, ate, signal, situacao),
   });
+
+  // Canceladas por slot, para o mês (Natália, 01/12/2026).
+  const canceladasPorSlot = useMemo(() => {
+    const mapa = new Map<string, number>();
+    for (const c of agendaQuery.data?.canceladas ?? []) {
+      mapa.set(chaveSlot(c.data, c.periodo), c.total);
+    }
+    return mapa;
+  }, [agendaQuery.data]);
 
   const porSlot = useMemo(() => {
     const mapa = new Map<string, AgendaSlot>();
@@ -85,24 +97,6 @@ export default function Agenda(): React.ReactElement {
     [agendaQuery.data, de, ate],
   );
 
-  /**
-   * Cidades vistas nesta janela, para o autocomplete do cadastro de rota.
-   *
-   * Sem requisição nova: a agenda já devolve a cidade de cada entrega. `GET
-   * /api/cidades` fica recusado por ora — a fonte seria o espelho do Órix, que
-   * já tem as três grafias misturadas.
-   */
-  const cidadesSugeridas = useMemo(() => {
-    const vistas = new Set<string>();
-    for (const slot of agendaQuery.data?.slots ?? []) {
-      for (const e of slot.entregas) {
-        const c = e.cidade.trim();
-        if (c !== '') vistas.add(c);
-      }
-    }
-    return [...vistas];
-  }, [agendaQuery.data]);
-
 
   /**
    * PREVISÃO DO TEMPO no cartão da agenda — pedido dela em 11/09/2026: "se você
@@ -114,13 +108,13 @@ export default function Agenda(): React.ReactElement {
    * rota. O `slice` fica como cinto, não como plano.
    */
   const idsClima = useMemo(() => {
-    if (visao === 'mes') return [];
+    if (visao === 'mes' || situacao === 'entregues') return [];
     const ids = new Set<string>();
     for (const slot of agendaQuery.data?.slots ?? []) {
       for (const e of slot.entregas) ids.add(e.pedidoId);
     }
     return [...ids].slice(0, 200);
-  }, [agendaQuery.data, visao]);
+  }, [agendaQuery.data, visao, situacao]);
 
   const idsClimaKey = useMemo(
     () => idsClima.slice().sort().join(','),
@@ -166,6 +160,8 @@ export default function Agenda(): React.ReactElement {
         onNavegar={navegar}
         onHoje={() => setAncora(hojeLocal())}
         onVisao={setVisao}
+        situacao={situacao}
+        onSituacao={setSituacao}
       />
 
       <main className="flex-1 overflow-auto scroll-suave">
@@ -190,14 +186,6 @@ export default function Agenda(): React.ReactElement {
           </div>
         ) : (
           <div className="w-full space-y-4 p-4 animate-sobe sm:p-6 lg:p-8">
-            {/* Cadastrar rota de cidade é ação de logística; para os demais
-                papéis o componente inteiro devolve null (o invólucro junto) e
-                esta tela segue só leitura, como o cabeçalho do arquivo diz. */}
-            <AcaoRotasCidade
-              cidadesSugeridas={cidadesSugeridas}
-              className="flex justify-end"
-            />
-
             {/* Só é "nenhuma entrega" quando também não há RESERVA. Contar só
                 entregas fazia o período da oficina exibir o aviso de vazio e,
                 logo embaixo, os cards da reserva — a mesma armadilha que o
@@ -214,7 +202,9 @@ export default function Agenda(): React.ReactElement {
                   className="h-4 w-4 text-pedra"
                   aria-hidden="true"
                 />
-                Nenhuma entrega agendada neste período.
+                {situacao === 'entregues'
+                  ? 'Nenhuma entrega concluída neste período.'
+                  : 'Nenhuma entrega agendada neste período.'}
               </p>
             )}
 
@@ -225,6 +215,8 @@ export default function Agenda(): React.ReactElement {
                 mesAtual={ancora.getMonth()}
                 isoHoje={isoHoje}
                 porSlot={porSlot}
+                canceladas={canceladasPorSlot}
+                onAbrirDia={setDiaAberto}
               />
             )}
 
@@ -251,6 +243,15 @@ export default function Agenda(): React.ReactElement {
           </div>
         )}
       </main>
+
+      {diaAberto !== null && (
+        <DiaResumoModal
+          data={diaAberto}
+          onFechar={() => setDiaAberto(null)}
+          onAbrirEntrega={setDetalheId}
+          pausado={detalheId !== null}
+        />
+      )}
 
       {detalheId !== null && (
         <EntregaDetalheModal

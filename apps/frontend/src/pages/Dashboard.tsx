@@ -57,6 +57,7 @@ import { nomeProprio } from '../lib/format';
 import { useEhCelular } from '../lib/tela';
 import { STATUS_META, STATUS_HEX } from '../components/status';
 import { StatCard } from '../components/StatCard';
+import { IndicadoresServico } from '../components/IndicadoresServico';
 import {
   agruparEntregasPorPedido,
   isoMenosDias,
@@ -239,6 +240,9 @@ function montarSerie(
 
 export function Dashboard(): React.ReactElement {
   const [periodoChave, setPeriodoChave] = useState(PERIODO_PADRAO);
+  // O gráfico por motorista começa RECOLHIDO (pedido da Natália, 01/12/2026):
+  // é consulta eventual, e aberto ele empurrava o resto do painel para baixo.
+  const [verMotoristas, setVerMotoristas] = useState(false);
   const periodo =
     PERIODOS.find((p) => p.chave === periodoChave) ?? PERIODOS[2]!;
 
@@ -718,6 +722,18 @@ export function Dashboard(): React.ReactElement {
                   {rotuloPeriodo} · sem as canceladas
                 </p>
               </div>
+              <button
+                type="button"
+                aria-expanded={verMotoristas}
+                onClick={() => setVerMotoristas((v) => !v)}
+                className="rounded-lg border border-linha bg-papel px-3 py-1.5 text-xs font-semibold text-tinta-suave transition hover:border-mata/30 hover:text-mata"
+              >
+                {verMotoristas ? 'Esconder' : 'Mostrar gráfico'}
+              </button>
+            </div>
+            {verMotoristas && (
+            <>
+            <div className="mt-3 flex flex-wrap justify-end">
               <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-tinta-suave">
                 {SERIES_MOTORISTA.map((s) => (
                   <li key={s.chave} className="flex items-center gap-1.5">
@@ -810,8 +826,17 @@ export function Dashboard(): React.ReactElement {
                   : `${semMotorista} viagens ainda sem motorista atribuído.`}
               </p>
             )}
+            </>
+            )}
           </section>
         </section>
+
+        {/* --- SERVIÇO AO CLIENTE (OTIF e tempo de atendimento, 0028) -------- */}
+        <IndicadoresServico
+          entregas={entregas}
+          corte={periodo.dias === null ? null : isoMenosDias(periodo.dias)}
+          rotuloPeriodo={rotuloPeriodo}
+        />
       </div>
     </div>
   );

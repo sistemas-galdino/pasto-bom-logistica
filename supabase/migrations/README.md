@@ -34,6 +34,8 @@ abaixo) e contra o ledger `supabase_migrations.schema_migrations`.
 | 0025 | sim (30/09/2026) |
 | 0026 | sim (06/11/2026) |
 | 0027 | sim (06/11/2026) |
+| 0028 | sim (01/12/2026) |
+| 0029 | sim (02/12/2026) |
 
 A **0025 rodou em 30/09/2026**, com autorização do David, pela conexão MCP
 `supabase-pastobom` (a `supabase` antiga voltou a recusar com `-32600`).

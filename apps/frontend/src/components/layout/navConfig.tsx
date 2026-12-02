@@ -3,6 +3,7 @@
 // (consumidos pela Topbar).
 
 import {
+  BookOpen,
   CalendarDays,
   CalendarPlus,
   ClipboardList,
@@ -81,6 +82,8 @@ export const NAV_SECTIONS: NavSection[] = [
     itens: [
       { rotulo: 'Usuários', to: '/usuarios', icone: UserCog },
       { rotulo: 'Motivos', to: '/motivos', icone: ClipboardList },
+      // Como os indicadores são calculados (01/12/2026).
+      { rotulo: 'Regras do sistema', to: '/regras', icone: BookOpen },
     ],
   },
 ];
@@ -115,5 +118,9 @@ export const ROTAS_META: Record<string, RotaMeta> = {
   '/motivos': {
     titulo: 'Motivos',
     subtitulo: 'Motivos de entrega não realizada',
+  },
+  '/regras': {
+    titulo: 'Regras do sistema',
+    subtitulo: 'Como os indicadores são calculados',
   },
 };

@@ -10,7 +10,8 @@
 
 import React from 'react';
 import type { Entrega, StatusEntrega } from '@pastobom/shared';
-import { TRANSICOES_ENTREGA, reversoesDaEntrega } from '@pastobom/shared';
+import { TRANSICOES_ENTREGA, lerReagendamentos, reversoesDaEntrega } from '@pastobom/shared';
+import { CalendarClock } from 'lucide-react';
 import { formatarData } from '../lib/format';
 import { STATUS_ENTREGA_META, rotuloAcaoEntrega } from './status';
 import { ClimaResumo } from './ClimaResumo';
@@ -32,6 +33,10 @@ interface Props {
   /** Marca a viagem como não realizada (cartões em rota) — só logística. */
   onNaoRealizado?: (entrega: Entrega) => void;
   clima?: PrevisaoClima | null;
+  /** Abre o detalhe da viagem (clique no card). Sem ele, o card não abre. */
+  onAbrir?: (entrega: Entrega) => void;
+  /** Em qual carga do caminhão no dia esta viagem caiu (02/12/2026). */
+  carga?: number | null;
 }
 
 function formatarQtd(qtd: number): string {
@@ -66,6 +71,8 @@ export function EntregaCard({
   onReagendar,
   onNaoRealizado,
   clima,
+  onAbrir,
+  carga,
 }: Props): React.ReactElement {
   const meta = STATUS_ENTREGA_META[entrega.status];
 
@@ -90,13 +97,46 @@ export function EntregaCard({
   // recusado (encerraSaldo) não tem "Voltar" próprio — desfaz-se voltando a
   // viagem de origem, que o cancela junto.
   const reversoes = reversoesDaEntrega(entrega);
+  // Card reagendado em outra cor (Natália, 01/12/2026); o motivo aparece ao
+  // abrir o card.
+  const reagendamentos = lerReagendamentos(entrega.observacoes);
+  const reagendada = reagendamentos.length > 0;
 
   return (
-    <article className="animate-sobe rounded-xl border border-linha bg-papel p-3.5 shadow-carta transition duration-200 hover:-translate-y-0.5 hover:shadow-flutua">
+    <article
+      onClick={onAbrir ? () => onAbrir(entrega) : undefined}
+      onKeyDown={
+        onAbrir
+          ? (e) => {
+              if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+                e.preventDefault();
+                onAbrir(entrega);
+              }
+            }
+          : undefined
+      }
+      role={onAbrir ? 'button' : undefined}
+      tabIndex={onAbrir ? 0 : undefined}
+      title={onAbrir ? 'Abrir a viagem' : undefined}
+      className={`animate-sobe rounded-xl border ${
+        reagendada ? 'border-laranja/60 bg-laranja-claro' : 'border-linha bg-papel'
+      } p-3.5 shadow-carta transition duration-200 hover:-translate-y-0.5 hover:shadow-flutua ${
+        onAbrir ? 'cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-mata/40' : ''
+      }`}
+    >
       <div className="flex items-start justify-between gap-2">
         <h3 className="font-display text-[0.9375rem] font-semibold leading-tight text-tinta">
           {entrega.clienteNome || entrega.clienteCodigo || 'Cliente'}
         </h3>
+        {reagendada && (
+          <span
+            className="flex shrink-0 items-center gap-1 rounded-full bg-laranja px-2 py-0.5 text-[10px] font-bold text-white"
+            title={reagendamentos.at(-1)?.motivo ?? 'Reagendada'}
+          >
+            <CalendarClock className="h-3 w-3" aria-hidden="true" />
+            Reagendada
+          </span>
+        )}
         <TagPedido numero={entrega.orixNumero} parcial={entrega.pedidoParcial} />
       </div>
 
@@ -169,7 +209,12 @@ export function EntregaCard({
         <span className="truncate">
           {entrega.motoristaNome || 'Sem motorista'}
         </span>
-        <span className="truncate">{entrega.caminhaoNome || '—'}</span>
+        <span className="truncate">
+          {entrega.caminhaoNome || '—'}
+          {carga != null && (
+            <span className="font-semibold text-mata-escuro"> · {carga}ª carga</span>
+          )}
+        </span>
         {entrega.pesoTotalKg !== null && (
           <span className="font-semibold text-mata-escuro">
             {formatarPeso(entrega.pesoTotalKg)}
@@ -231,6 +276,16 @@ export function EntregaCard({
         </div>
       )}
 
+      {/* Viagem entregue: QUANDO o cliente recebeu é a informação do card. */}
+      {entrega.status === 'entregue' && (entrega.dataEntregaReal || entrega.dataEntregue) && (
+        <p className="mt-2.5 text-xs text-mata-escuro">
+          Entregue em{' '}
+          <span className="font-bold">
+            {formatarData(entrega.dataEntregaReal ?? entrega.dataEntregue)}
+          </span>
+        </p>
+      )}
+
       <span
         className={`mt-2.5 inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-bold ${meta.badge}`}
       >
@@ -239,7 +294,12 @@ export function EntregaCard({
 
       {/* Ações */}
       {podeEscrever && (
-        <div className="mt-3 flex flex-wrap gap-1.5 border-t border-linha/70 pt-3">
+        // Os botões agem sobre a viagem; o clique neles não abre o detalhe.
+        <div
+          className="mt-3 flex flex-wrap gap-1.5 border-t border-linha/70 pt-3"
+          onClick={(e) => e.stopPropagation()}
+          onKeyDown={(e) => e.stopPropagation()}
+        >
           {podeMostrarSeparacao && podeSeparar && (
             <button
               type="button"

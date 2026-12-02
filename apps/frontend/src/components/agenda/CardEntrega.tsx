@@ -9,12 +9,14 @@
 import React from 'react';
 import {
   AlertTriangle,
+  CalendarClock,
   MapPin,
   MessageSquareText,
   Truck,
   User,
 } from 'lucide-react';
 import type { AgendaEntrega, PrevisaoClima } from '@pastobom/shared';
+import { rotuloCarga } from '@pastobom/shared';
 import { STATUS_ENTREGA_META } from '../status';
 import { emToneladas } from '../../lib/format';
 import { ClimaResumo } from '../ClimaResumo';
@@ -58,7 +60,14 @@ export function CardEntrega({
       }ver produtos de ${entrega.clienteNome || 'cliente'}${
         entrega.orixNumero ? `, pedido nº ${entrega.orixNumero}` : ''
       }`}
-      className={`animate-sobe block w-full cursor-pointer rounded-xl border border-linha bg-papel text-left shadow-carta transition duration-200 hover:-translate-y-0.5 hover:shadow-flutua focus:outline-none focus-visible:ring-2 focus-visible:ring-folha ${
+      title={
+        entrega.reagendada
+          ? `Reagendada${entrega.motivoReagendamento ? ` — ${entrega.motivoReagendamento}` : ''}`
+          : undefined
+      }
+      className={`animate-sobe block w-full cursor-pointer rounded-xl border text-left ${
+        entrega.reagendada ? 'border-laranja/60 bg-laranja-claro' : 'border-linha bg-papel'
+      } shadow-carta transition duration-200 hover:-translate-y-0.5 hover:shadow-flutua focus:outline-none focus-visible:ring-2 focus-visible:ring-folha ${
         compacto ? 'p-2' : 'p-3.5'
       }`}
     >
@@ -104,6 +113,38 @@ export function CardEntrega({
           />
         )}
       </div>
+
+      {/* Em qual carga do caminhão este pedido caiu (02/12/2026). */}
+      {entrega.carga !== null && (
+        <p
+          className={`mt-1 inline-flex rounded bg-mata/10 px-1.5 py-0.5 font-semibold text-mata-escuro ${
+            compacto ? 'text-[10px]' : 'text-[11px]'
+          }`}
+        >
+          {rotuloCarga(entrega.carga)}
+        </p>
+      )}
+
+      {entrega.reagendada && (
+        <p
+          className={`mt-1 flex items-center gap-1 font-semibold text-laranja-escuro ${
+            compacto ? 'text-[10px]' : 'text-xs lg:text-[11px]'
+          }`}
+        >
+          <CalendarClock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span className="truncate">Reagendada</span>
+        </p>
+      )}
+
+      {entrega.status === 'entregue' && entrega.dataEntregaReal && (
+        <p
+          className={`mt-1 font-semibold text-mata ${
+            compacto ? 'text-[10px]' : 'text-xs lg:text-[11px]'
+          }`}
+        >
+          Entregue em {entrega.dataEntregaReal.slice(8, 10)}/{entrega.dataEntregaReal.slice(5, 7)}
+        </p>
+      )}
 
       <p
         className={`mt-1 flex items-center gap-1 font-medium text-tinta-suave ${

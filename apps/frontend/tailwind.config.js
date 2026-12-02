@@ -41,6 +41,9 @@ export default {
         trigo: { DEFAULT: '#E8B800', claro: '#FBF3D6', escuro: '#9A7A00' },
         // Cancelada: o cinza de "bloqueado" do guia
         terra: { DEFAULT: '#9AA1A6', claro: '#EDEDED', escuro: '#5A5A5A' },
+        // Card REAGENDADO (Natália, 01/12/2026): laranja, que não colide com
+        // nenhum status — o reagendamento é uma marca a mais, não um status.
+        laranja: { DEFAULT: '#D9731A', claro: '#FDEBDC', escuro: '#9A4A0C' },
         // Alerta: entrega NÃO REALIZADA. Único vermelho da paleta.
         brasa: { DEFAULT: '#BA1A1A', claro: '#F7E3E1', escuro: '#9A3B32' },
       },

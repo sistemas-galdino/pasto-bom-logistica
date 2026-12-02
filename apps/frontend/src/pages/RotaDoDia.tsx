@@ -236,30 +236,26 @@ export function RotaDoDia(): React.ReactElement {
     },
   });
 
-  // Separação e saída (30/10/2026): o próprio motorista dá o OK na carga da
-  // viagem e a põe em rota. O servidor só aceita as viagens DELE e de HOJE — a
-  // lista também só traz as de hoje, então a trava é rede de segurança.
-  const separacaoMutacao = useMutation({
-    mutationFn: ({ id, separado }: { id: string; separado: boolean }) =>
-      api.definirSeparacaoEntrega(id, separado),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['minhas-entregas'] });
-      setErroAcao(null);
-    },
-    onError: (err) => {
-      setErroAcao(mensagemDeErro(err, 'Não foi possível gravar a separação.'));
-    },
-  });
+  // SAÍDA (02/12/2026): no app do motorista só existe "Colocar em rota", e
+  // só depois que a separação teve OK no sistema principal (tela de
+  // Separação). Natália: "só dar a opção de colocar em rota quando der ok na
+  // separação no sistema principal". O motorista não separa por aqui. O
+  // servidor também exige a viagem separada e só aceita as DELE e de HOJE.
+  async function porEmRota(e: Entrega): Promise<void> {
+    await api.transicionarEntrega(e.id, { para: 'em_rota' });
+  }
 
   const emRotaMutacao = useMutation({
-    mutationFn: (id: string) => api.transicionarEntrega(id, { para: 'em_rota' }),
+    mutationFn: (e: Entrega) => porEmRota(e),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['minhas-entregas'] });
       setPondoEmRota(null);
       setErroEmRota(null);
     },
     onError: (err) => {
-      setErroEmRota(mensagemDeErro(err, 'Não foi possível pôr a viagem em rota.'));
+      setErroEmRota(
+        mensagemDeErro(err, 'Não foi possível pôr a viagem em rota.'),
+      );
     },
   });
 
@@ -314,6 +310,87 @@ export function RotaDoDia(): React.ReactElement {
     staleTime: 30 * 60 * 1000,
   });
   const climaPorPedido = climaQuery.data ?? {};
+
+  // CARGAS (02/12/2026): a rota agrupada pela carga do caminhão — carrega,
+  // sai, entrega, volta. A carga vem do servidor (cargas.ts); sem ela (falha
+  // ou dado antigo) cai num grupo só, sem cabeçalho, como a lista de antes.
+  const gruposCarga = useMemo(() => {
+    const mapa = new Map<
+      string,
+      {
+        chave: string;
+        data: string;
+        carga: Entrega['carga'];
+        entregas: Entrega[];
+      }
+    >();
+    for (const e of entregas) {
+      const chave = e.carga
+        ? `${e.dataAgendada}|${e.caminhaoId}|${e.carga.numero}`
+        : 'sem-carga';
+      const g = mapa.get(chave) ?? {
+        chave,
+        data: e.dataAgendada,
+        carga: e.carga ?? null,
+        entregas: [],
+      };
+      g.entregas.push(e);
+      mapa.set(chave, g);
+    }
+    return [...mapa.values()].sort((a, b) => {
+      if (!a.carga) return 1;
+      if (!b.carga) return -1;
+      if (a.data !== b.data) return a.data < b.data ? -1 : 1;
+      return a.carga.numero - b.carga.numero;
+    });
+  }, [entregas]);
+
+  // Aberta por padrão: a primeira carga e a que já está na estrada. As
+  // seguintes ficam recolhidas para a tela não ficar comprida; um toque abre.
+  const [gruposAlternados, setGruposAlternados] = useState<Set<string>>(
+    () => new Set(),
+  );
+  function grupoAberto(g: {
+    chave: string;
+    carga: Entrega['carga'];
+    entregas: Entrega[];
+  }): boolean {
+    const padrao =
+      !g.carga ||
+      g.chave === gruposCarga[0]?.chave ||
+      g.entregas.some((e) => e.status === 'em_rota');
+    return gruposAlternados.has(g.chave) ? !padrao : padrao;
+  }
+  function alternarGrupo(chave: string) {
+    setGruposAlternados((atual) => {
+      const novo = new Set(atual);
+      if (novo.has(chave)) novo.delete(chave);
+      else novo.add(chave);
+      return novo;
+    });
+  }
+
+  // Ações da carga inteira: uma chamada por viagem, em sequência, nas MESMAS
+  // rotas do card (o servidor valida cada uma como sempre).
+  const [cargaEmRota, setCargaEmRota] = useState<Entrega[] | null>(null);
+  const [erroCarga, setErroCarga] = useState<string | null>(null);
+  const cargaMutacao = useMutation({
+    mutationFn: async ({ entregas: lista }: { entregas: Entrega[] }) => {
+      for (const e of lista) await porEmRota(e);
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['minhas-entregas'] });
+      setCargaEmRota(null);
+      setErroCarga(null);
+    },
+    onError: (err) => {
+      // Uma parte pode ter saído: o refetch mostra o que ficou de verdade.
+      void queryClient.invalidateQueries({ queryKey: ['minhas-entregas'] });
+      setErroCarga(
+        mensagemDeErro(err, 'Não foi possível pôr a carga inteira em rota.'),
+      );
+    },
+  });
 
   function abrirConfirmacao(p: Entrega) {
     setErroModal(null);
@@ -437,62 +514,137 @@ export function RotaDoDia(): React.ReactElement {
               </p>
             </div>
           ) : (
-            <ul className="space-y-3">
-              {entregas.map((p) => (
-                <li
-                  key={p.id}
-                  className="animate-sobe rounded-xl border border-linha bg-papel p-4 shadow-carta"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex min-w-0 items-start gap-2.5">
-                      {/*
+            <div className="space-y-5">
+              {gruposCarga.map((g) => {
+                const aberto = grupoAberto(g);
+                const paraRota = g.entregas.filter(
+                  (e) => e.status === 'agendada' && viagemSeparada(e),
+                );
+                const aguardando = g.entregas.filter(
+                  (e) => e.status === 'agendada' && !viagemSeparada(e),
+                ).length;
+                return (
+                  <section key={g.chave}>
+                    {g.carga && (
+                      <div className="mb-2 rounded-xl border border-mata/30 bg-folha-claro/60 p-3">
+                        <button
+                          type="button"
+                          onClick={() => alternarGrupo(g.chave)}
+                          aria-expanded={aberto}
+                          className="flex w-full items-center justify-between gap-2 text-left"
+                        >
+                          <span className="font-display text-sm font-bold uppercase tracking-wide text-mata-escuro">
+                            <span
+                              aria-hidden="true"
+                              className={`mr-1 inline-block transition-transform ${aberto ? 'rotate-90' : ''}`}
+                            >
+                              ›
+                            </span>
+                            {g.carga.numero}ª carga
+                            {g.data !== hojeISO() &&
+                              ` · ${formatarData(g.data)}`}
+                          </span>
+                          <span className="shrink-0 text-xs font-semibold text-mata-escuro">
+                            {g.carga.concluidas} de {g.carga.paradas} concluídas
+                          </span>
+                        </button>
+                        <p className="mt-1 text-xs text-tinta-suave">
+                          {(g.carga.pesoKg / 1000).toLocaleString('pt-BR', {
+                            minimumFractionDigits: 1,
+                            maximumFractionDigits: 1,
+                          })}
+                          {g.carga.capacidadeKg > 0 &&
+                            ` de ${(g.carga.capacidadeKg / 1000).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}`}{' '}
+                          t ·{' '}
+                          {g.carga.paradas === 1
+                            ? '1 parada'
+                            : `${g.carga.paradas} paradas`}
+                        </p>
+                        {/* Ações da CARGA inteira, num toque: é assim que o
+                            caminhão sai — carregado de uma vez. As ações por
+                            pedido continuam nos cards. */}
+                        {aberto && paraRota.length > 0 && (
+                          <div className="mt-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setErroCarga(null);
+                                setCargaEmRota(paraRota);
+                              }}
+                              className="w-full rounded-lg bg-mata px-3 py-2.5 text-sm font-bold text-creme-50 transition hover:bg-mata-escuro"
+                            >
+                              Colocar a carga em rota ({paraRota.length})
+                            </button>
+                          </div>
+                        )}
+                        {aberto && aguardando > 0 && (
+                          <p className="mt-2 text-xs font-semibold text-trigo-escuro">
+                            {aguardando === 1
+                              ? '1 viagem aguardando a separação'
+                              : `${aguardando} viagens aguardando a separação`}
+                          </p>
+                        )}
+                      </div>
+                    )}
+                    {aberto && (
+                      <ul className="space-y-3">
+                        {g.entregas.map((p) => (
+                          <li
+                            key={p.id}
+                            className="animate-sobe rounded-xl border border-linha bg-papel p-4 shadow-carta"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="flex min-w-0 items-start gap-2.5">
+                                {/*
                         A POSIÇÃO da parada, grande, à esquerda do nome: é o que
                         o motorista procura de relance com o caminhão parado.
                         Sem ordem, nenhum número aparece — e nada de "?" ou de
                         cor de alerta, porque não sequenciado é o estado NORMAL
                         antes de alguém sequenciar, não pendência.
                       */}
-                      {p.ordemRota !== null && (
-                        <span
-                          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-mata font-display text-lg font-bold text-creme-50"
-                          aria-label={`Parada ${p.ordemRota}`}
-                        >
-                          {p.ordemRota}
-                        </span>
-                      )}
-                      <h3 className="font-display text-base font-semibold leading-tight text-tinta">
-                        {p.clienteNome || p.clienteCodigo || 'Cliente'}
-                      </h3>
-                    </div>
-                    <TagPedido
-                      numero={p.orixNumero}
-                      parcial={p.pedidoParcial}
-                    />
-                  </div>
+                                {p.ordemRota !== null && (
+                                  <span
+                                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-mata font-display text-lg font-bold text-creme-50"
+                                    aria-label={`Parada ${p.ordemRota}`}
+                                  >
+                                    {p.ordemRota}
+                                  </span>
+                                )}
+                                <h3 className="font-display text-base font-semibold leading-tight text-tinta">
+                                  {p.clienteNome ||
+                                    p.clienteCodigo ||
+                                    'Cliente'}
+                                </h3>
+                              </div>
+                              <TagPedido
+                                numero={p.orixNumero}
+                                parcial={p.pedidoParcial}
+                              />
+                            </div>
 
-                  <p className="mt-2 flex items-start gap-1.5 text-sm text-tinta-suave">
-                    <IconePin />
-                    <span>{enderecoDaEntrega(p)}</span>
-                  </p>
+                            <p className="mt-2 flex items-start gap-1.5 text-sm text-tinta-suave">
+                              <IconePin />
+                              <span>{enderecoDaEntrega(p)}</span>
+                            </p>
 
-                  {/* Recado de quem agendou: inteiro, sem cortar — é para o
+                            {/* Recado de quem agendou: inteiro, sem cortar — é para o
                       motorista ler antes de sair. */}
-                  <ObservacaoAgendamento
-                    texto={p.observacaoAgendamento}
-                    status={p.status}
-                    className="mt-2"
-                  />
+                            <ObservacaoAgendamento
+                              texto={p.observacaoAgendamento}
+                              status={p.status}
+                              className="mt-2"
+                            />
 
-                  {climaPorPedido[p.pedidoId]?.disponivel && (
-                    <div className="mt-1.5 pl-5">
-                      <ClimaResumo
-                        variant="badge"
-                        previsao={climaPorPedido[p.pedidoId]}
-                      />
-                    </div>
-                  )}
+                            {climaPorPedido[p.pedidoId]?.disponivel && (
+                              <div className="mt-1.5 pl-5">
+                                <ClimaResumo
+                                  variant="badge"
+                                  previsao={climaPorPedido[p.pedidoId]}
+                                />
+                              </div>
+                            )}
 
-                  {/*
+                            {/*
                     Produtos atrás de um BOTÃO, não do cartão inteiro clicável —
                     pelo mesmo motivo da "próxima parada" abaixo: o cartão tem
                     Maps, Confirmar e Não realizado, e um toque para ver produto
@@ -500,70 +652,76 @@ export function RotaDoDia(): React.ReactElement {
                     contagem (alvo de toque de 44px de altura no celular) e o
                     peso continua ao lado, como antes.
                   */}
-                  <div className="mt-2 flex items-center justify-between gap-2 text-xs text-tinta-suave">
-                    {p.itens.length === 0 ? (
-                      <span>Sem itens</span>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => alternarProdutos(p.id)}
-                        aria-expanded={produtosAbertos.has(p.id)}
-                        aria-controls={`produtos-${p.id}`}
-                        className="-my-2 -ml-2 flex min-h-[44px] items-center gap-1 rounded-lg px-2 text-sm font-semibold text-mata transition hover:bg-folha-claro"
-                      >
-                        <span
-                          aria-hidden="true"
-                          className={`inline-block transition-transform ${
-                            produtosAbertos.has(p.id) ? 'rotate-90' : ''
-                          }`}
-                        >
-                          ›
-                        </span>
-                        {produtosAbertos.has(p.id)
-                          ? 'Esconder produtos'
-                          : `Ver produtos (${p.itens.length})`}
-                      </button>
-                    )}
-                    {p.pesoTotalKg !== null && (
-                      <span className="font-display text-sm font-semibold text-mata-escuro">
-                        {(p.pesoTotalKg / 1000).toLocaleString('pt-BR', {
-                          minimumFractionDigits: 1,
-                          maximumFractionDigits: 1,
-                        })}{' '}
-                        t
-                      </span>
-                    )}
-                  </div>
+                            <div className="mt-2 flex items-center justify-between gap-2 text-xs text-tinta-suave">
+                              {p.itens.length === 0 ? (
+                                <span>Sem itens</span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => alternarProdutos(p.id)}
+                                  aria-expanded={produtosAbertos.has(p.id)}
+                                  aria-controls={`produtos-${p.id}`}
+                                  className="-my-2 -ml-2 flex min-h-[44px] items-center gap-1 rounded-lg px-2 text-sm font-semibold text-mata transition hover:bg-folha-claro"
+                                >
+                                  <span
+                                    aria-hidden="true"
+                                    className={`inline-block transition-transform ${
+                                      produtosAbertos.has(p.id)
+                                        ? 'rotate-90'
+                                        : ''
+                                    }`}
+                                  >
+                                    ›
+                                  </span>
+                                  {produtosAbertos.has(p.id)
+                                    ? 'Esconder produtos'
+                                    : `Ver produtos (${p.itens.length})`}
+                                </button>
+                              )}
+                              {p.pesoTotalKg !== null && (
+                                <span className="font-display text-sm font-semibold text-mata-escuro">
+                                  {(p.pesoTotalKg / 1000).toLocaleString(
+                                    'pt-BR',
+                                    {
+                                      minimumFractionDigits: 1,
+                                      maximumFractionDigits: 1,
+                                    },
+                                  )}{' '}
+                                  t
+                                </span>
+                              )}
+                            </div>
 
-                  {/*
+                            {/*
                     Lista no molde do detalhe do card da logística
                     (EntregaDetalheModal): quantidade primeiro, em negrito, e o
                     nome depois — é o que o motorista confere contra o que está
                     descendo do caminhão. São os itens DESTA viagem: se o pedido
                     saiu em dois caminhões, aqui está só a parte dele.
                   */}
-                  {produtosAbertos.has(p.id) && p.itens.length > 0 && (
-                    <ul
-                      id={`produtos-${p.id}`}
-                      className="mt-2 divide-y divide-linha/70 rounded-xl border border-linha"
-                    >
-                      {p.itens.map((item) => (
-                        <li
-                          key={item.id}
-                          className="flex items-start gap-2 px-3 py-2 text-sm"
-                        >
-                          <span className="w-16 shrink-0 text-right font-bold tabular-nums text-mata-escuro">
-                            {formatarQuantidade(item.qtd)}
-                          </span>
-                          <span className="min-w-0 flex-1 text-tinta">
-                            {item.nomeProduto || item.produtoCodigo}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
+                            {produtosAbertos.has(p.id) &&
+                              p.itens.length > 0 && (
+                                <ul
+                                  id={`produtos-${p.id}`}
+                                  className="mt-2 divide-y divide-linha/70 rounded-xl border border-linha"
+                                >
+                                  {p.itens.map((item) => (
+                                    <li
+                                      key={item.id}
+                                      className="flex items-start gap-2 px-3 py-2 text-sm"
+                                    >
+                                      <span className="w-16 shrink-0 text-right font-bold tabular-nums text-mata-escuro">
+                                        {formatarQuantidade(item.qtd)}
+                                      </span>
+                                      <span className="min-w-0 flex-1 text-tinta">
+                                        {item.nomeProduto || item.produtoCodigo}
+                                      </span>
+                                    </li>
+                                  ))}
+                                </ul>
+                              )}
 
-                  {/*
+                            {/*
                     Segunda porta para sequenciar, fora do pós-confirmação: o
                     motorista pode querer marcar a próxima parada a qualquer
                     momento (na fila da balança, antes de sair). Botão explícito
@@ -571,91 +729,66 @@ export function RotaDoDia(): React.ReactElement {
                     o Confirmar, e um toque errado no volante não pode mexer na
                     rota sem o cara ter pedido.
                   */}
-                  {p.ordemRota === null && (
-                    <button
-                      type="button"
-                      onClick={() => proximaMutacao.mutate(p.id)}
-                      disabled={proximaMutacao.isPending}
-                      className="mt-3 w-full rounded-lg border border-dashed border-pedra/70 px-3 py-2 text-xs font-semibold text-tinta-suave transition hover:border-mata/40 hover:text-mata disabled:opacity-60"
-                    >
-                      {proximaMutacao.isPending &&
-                      proximaMutacao.variables === p.id
-                        ? 'Marcando…'
-                        : 'Marcar como próxima parada'}
-                    </button>
-                  )}
+                            {p.ordemRota === null && (
+                              <button
+                                type="button"
+                                onClick={() => proximaMutacao.mutate(p.id)}
+                                disabled={proximaMutacao.isPending}
+                                className="mt-3 w-full rounded-lg border border-dashed border-pedra/70 px-3 py-2 text-xs font-semibold text-tinta-suave transition hover:border-mata/40 hover:text-mata disabled:opacity-60"
+                              >
+                                {proximaMutacao.isPending &&
+                                proximaMutacao.variables === p.id
+                                  ? 'Marcando…'
+                                  : 'Marcar como próxima parada'}
+                              </button>
+                            )}
 
-                  <div className="mt-3 flex flex-col gap-2 border-t border-linha/70 pt-3 sm:flex-row">
-                    <a
-                      href={linkGoogleMaps(p)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="flex items-center justify-center gap-1.5 rounded-lg border border-mata/30 bg-creme-50 px-3 py-2.5 text-sm font-semibold text-mata transition hover:bg-folha-claro sm:flex-1"
-                    >
-                      <IconeMapa />
-                      Abrir no Maps
-                    </a>
-                    {/*
+                            <div className="mt-3 flex flex-col gap-2 border-t border-linha/70 pt-3 sm:flex-row">
+                              <a
+                                href={linkGoogleMaps(p)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="flex items-center justify-center gap-1.5 rounded-lg border border-mata/30 bg-creme-50 px-3 py-2.5 text-sm font-semibold text-mata transition hover:bg-folha-claro sm:flex-1"
+                              >
+                                <IconeMapa />
+                                Abrir no Maps
+                              </a>
+                              {/*
                       Também só em em_rota. A lista traz as viagens `agendada` do
                       dia (o motorista vê o que vem pela frente), mas elas ainda
                       não saíram do galpão: confirmar uma delas era um 409 do
                       servidor — e, com o formulário das quantidades, um 409
                       DEPOIS de o motorista digitar tudo.
                     */}
-                    {/*
+                              {/*
                       Agendada: o caminho é separar e depois pôr em rota, um
                       botão de cada vez, para o motorista não pular a conferência.
                     */}
-                    {p.status === 'em_rota' ? (
-                      <button
-                        type="button"
-                        onClick={() => abrirConfirmacao(p)}
-                        className="rounded-lg bg-mata px-3 py-2.5 text-sm font-bold text-creme-50 transition hover:bg-mata-escuro sm:flex-1"
-                      >
-                        Confirmar entrega
-                      </button>
-                    ) : !viagemSeparada(p) ? (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          separacaoMutacao.mutate({ id: p.id, separado: true })
-                        }
-                        disabled={separacaoMutacao.isPending}
-                        className="rounded-lg bg-mata px-3 py-2.5 text-sm font-bold text-creme-50 transition hover:bg-mata-escuro disabled:opacity-60 sm:flex-1"
-                      >
-                        {separacaoMutacao.isPending &&
-                        separacaoMutacao.variables?.id === p.id
-                          ? 'Gravando…'
-                          : 'Dar OK na separação'}
-                      </button>
-                    ) : (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setErroEmRota(null);
-                            setPondoEmRota(p);
-                          }}
-                          className="rounded-lg bg-mata px-3 py-2.5 text-sm font-bold text-creme-50 transition hover:bg-mata-escuro sm:flex-1"
-                        >
-                          Colocar em rota
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            separacaoMutacao.mutate({ id: p.id, separado: false })
-                          }
-                          disabled={separacaoMutacao.isPending}
-                          className="rounded-lg border border-linha px-3 py-2.5 text-sm font-semibold text-tinta-suave transition hover:bg-creme-100 disabled:opacity-60 sm:flex-1"
-                        >
-                          {separacaoMutacao.isPending &&
-                          separacaoMutacao.variables?.id === p.id
-                            ? 'Gravando…'
-                            : 'Desfazer separação'}
-                        </button>
-                      </>
-                    )}
-                    {/*
+                              {p.status === 'em_rota' ? (
+                                <button
+                                  type="button"
+                                  onClick={() => abrirConfirmacao(p)}
+                                  className="rounded-lg bg-mata px-3 py-2.5 text-sm font-bold text-creme-50 transition hover:bg-mata-escuro sm:flex-1"
+                                >
+                                  Confirmar entrega
+                                </button>
+                              ) : viagemSeparada(p) ? (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setErroEmRota(null);
+                                    setPondoEmRota(p);
+                                  }}
+                                  className="rounded-lg bg-mata px-3 py-2.5 text-sm font-bold text-creme-50 transition hover:bg-mata-escuro sm:flex-1"
+                                >
+                                  Colocar em rota
+                                </button>
+                              ) : (
+                                <span className="flex items-center justify-center rounded-lg border border-trigo/40 bg-trigo-claro px-3 py-2.5 text-sm font-semibold text-trigo-escuro sm:flex-1">
+                                  Aguardando separação
+                                </span>
+                              )}
+                              {/*
                       Só em em_rota: é a única origem de nao_realizado na máquina
                       de estados (entrega-state-machine). A lista também traz
                       viagens `agendada` do dia, e nelas o botão só renderia um
@@ -663,19 +796,24 @@ export function RotaDoDia(): React.ReactElement {
                       é o desfecho excepcional, não pode competir com o
                       Confirmar pelo polegar.
                     */}
-                    {p.status === 'em_rota' && (
-                      <button
-                        type="button"
-                        onClick={() => abrirNaoRealizado(p)}
-                        className="rounded-lg border border-brasa/40 px-3 py-2.5 text-sm font-semibold text-brasa transition hover:bg-brasa-claro sm:flex-1"
-                      >
-                        Não realizado
-                      </button>
+                              {p.status === 'em_rota' && (
+                                <button
+                                  type="button"
+                                  onClick={() => abrirNaoRealizado(p)}
+                                  className="rounded-lg border border-brasa/40 px-3 py-2.5 text-sm font-semibold text-brasa transition hover:bg-brasa-claro sm:flex-1"
+                                >
+                                  Não realizado
+                                </button>
+                              )}
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
                     )}
-                  </div>
-                </li>
-              ))}
-            </ul>
+                  </section>
+                );
+              })}
+            </div>
           )}
         </div>
       </main>
@@ -712,11 +850,33 @@ export function RotaDoDia(): React.ReactElement {
           rotuloConfirmar="Colocar em rota"
           enviando={emRotaMutacao.isPending}
           erro={erroEmRota}
-          onConfirmar={() => emRotaMutacao.mutate(pondoEmRota.id)}
+          onConfirmar={() => emRotaMutacao.mutate(pondoEmRota)}
           onCancelar={() => {
             if (!emRotaMutacao.isPending) {
               setPondoEmRota(null);
               setErroEmRota(null);
+            }
+          }}
+        />
+      )}
+
+      {cargaEmRota && (
+        <ConfirmacaoModal
+          titulo="Colocar a carga em rota?"
+          subtitulo={
+            cargaEmRota.length === 1
+              ? '1 viagem'
+              : `${cargaEmRota.length} viagens`
+          }
+          descricao="Todas as viagens desta carga saem para entrega, e cada cliente recebe um WhatsApp avisando que a carga está a caminho."
+          rotuloConfirmar="Colocar em rota"
+          enviando={cargaMutacao.isPending}
+          erro={erroCarga}
+          onConfirmar={() => cargaMutacao.mutate({ entregas: cargaEmRota })}
+          onCancelar={() => {
+            if (!cargaMutacao.isPending) {
+              setCargaEmRota(null);
+              setErroCarga(null);
             }
           }}
         />
