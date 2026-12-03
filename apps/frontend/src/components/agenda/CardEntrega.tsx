@@ -72,7 +72,7 @@ export function CardEntrega({
         aria-label={`ver produtos de ${entrega.clienteNome || 'cliente'}`}
         className={`block w-full rounded-xl border px-3 py-2.5 text-left shadow-carta active:scale-[0.99] ${
           entrega.reagendada
-            ? 'border-laranja/60 bg-laranja-claro'
+            ? 'border-linha bg-papel'
             : 'border-linha bg-papel'
         }`}
       >
@@ -129,7 +129,7 @@ export function CardEntrega({
       }
       className={`animate-sobe block w-full cursor-pointer rounded-xl border text-left ${
         entrega.reagendada
-          ? 'border-laranja/60 bg-laranja-claro'
+          ? 'border-linha bg-papel'
           : 'border-linha bg-papel'
       } shadow-carta transition duration-200 hover:-translate-y-0.5 hover:shadow-flutua focus:outline-none focus-visible:ring-2 focus-visible:ring-folha ${
         compacto ? 'p-2' : 'p-3.5'

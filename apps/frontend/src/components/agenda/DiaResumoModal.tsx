@@ -60,7 +60,7 @@ function LinhaViagem({
       onClick={() => onAbrir(e.entregaId)}
       className={`block w-full rounded-xl border p-3 text-left transition hover:-translate-y-0.5 hover:shadow-flutua focus:outline-none focus-visible:ring-2 focus-visible:ring-folha ${
         e.reagendada
-          ? 'border-laranja/60 bg-laranja-claro'
+          ? 'border-linha bg-papel'
           : 'border-linha bg-papel'
       }`}
     >

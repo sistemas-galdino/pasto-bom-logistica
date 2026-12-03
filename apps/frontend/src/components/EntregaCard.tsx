@@ -119,7 +119,7 @@ export function EntregaCard({
       tabIndex={onAbrir ? 0 : undefined}
       title={onAbrir ? 'Abrir a viagem' : undefined}
       className={`animate-sobe rounded-xl border ${
-        reagendada ? 'border-laranja/60 bg-laranja-claro' : 'border-linha bg-papel'
+        reagendada ? 'border-linha bg-papel' : 'border-linha bg-papel'
       } p-3.5 shadow-carta transition duration-200 hover:-translate-y-0.5 hover:shadow-flutua ${
         onAbrir ? 'cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-mata/40' : ''
       }`}
