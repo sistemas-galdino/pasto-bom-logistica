@@ -43,6 +43,11 @@ export interface CardEntregaProps {
    * caminhão já estão no cabeçalho do grupo; o resto abre no toque.
    */
   enxuto?: boolean;
+  /**
+   * Dentro da caixa da viagem (03/12/2026) o motorista já está no cabeçalho:
+   * "está repetindo o motorista duas vezes". O detalhe do card continua com ele.
+   */
+  ocultarMotorista?: boolean;
 }
 
 // Ordem de destaque pedida na reunião: CLIENTE, MOTORISTA, BAIRRO (+ cidade).
@@ -58,6 +63,7 @@ export function CardEntrega({
   clima,
   rotuloViagem,
   enxuto = false,
+  ocultarMotorista = false,
 }: CardEntregaProps): React.ReactElement {
   const meta = STATUS_ENTREGA_META[entrega.status];
   const local = [entrega.bairro, entrega.cidade]
@@ -71,9 +77,7 @@ export function CardEntrega({
         onClick={() => onAbrir(entrega.entregaId)}
         aria-label={`ver produtos de ${entrega.clienteNome || 'cliente'}`}
         className={`block w-full rounded-xl border px-3 py-2.5 text-left shadow-carta active:scale-[0.99] ${
-          entrega.reagendada
-            ? 'border-linha bg-papel'
-            : 'border-linha bg-papel'
+          entrega.reagendada ? 'border-linha bg-papel' : 'border-linha bg-papel'
         }`}
       >
         <div className="flex items-center gap-2">
@@ -128,9 +132,7 @@ export function CardEntrega({
           : undefined
       }
       className={`animate-sobe block w-full cursor-pointer rounded-xl border text-left ${
-        entrega.reagendada
-          ? 'border-linha bg-papel'
-          : 'border-linha bg-papel'
+        entrega.reagendada ? 'border-linha bg-papel' : 'border-linha bg-papel'
       } shadow-carta transition duration-200 hover:-translate-y-0.5 hover:shadow-flutua focus:outline-none focus-visible:ring-2 focus-visible:ring-folha ${
         compacto ? 'p-2' : 'p-3.5'
       }`}
@@ -215,16 +217,21 @@ export function CardEntrega({
         </p>
       )}
 
-      <p
-        className={`mt-1 flex items-center gap-1 font-medium text-tinta-suave ${
-          compacto ? 'text-[11px]' : 'text-xs lg:text-[11px]'
-        }`}
-      >
-        <User className="h-3.5 w-3.5 shrink-0 text-pedra" aria-hidden="true" />
-        <span className="truncate">
-          {entrega.motoristaNome || 'Sem motorista'}
-        </span>
-      </p>
+      {!ocultarMotorista && (
+        <p
+          className={`mt-1 flex items-center gap-1 font-medium text-tinta-suave ${
+            compacto ? 'text-[11px]' : 'text-xs lg:text-[11px]'
+          }`}
+        >
+          <User
+            className="h-3.5 w-3.5 shrink-0 text-pedra"
+            aria-hidden="true"
+          />
+          <span className="truncate">
+            {entrega.motoristaNome || 'Sem motorista'}
+          </span>
+        </p>
+      )}
 
       <p
         className={`mt-0.5 flex items-center gap-1 text-tinta-suave ${

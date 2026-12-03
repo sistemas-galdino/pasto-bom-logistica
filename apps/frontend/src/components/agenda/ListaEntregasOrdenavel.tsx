@@ -96,6 +96,7 @@ export interface ListaEntregasOrdenavelProps {
   rotulosViagem?: Map<string, string>;
   /** Cards enxutos (celular). */
   enxuto?: boolean;
+  ocultarMotorista?: boolean;
 }
 
 /**
@@ -131,6 +132,7 @@ export function ListaEntregasOrdenavel({
   onReordenar,
   rotulosViagem,
   enxuto = false,
+  ocultarMotorista = false,
 }: ListaEntregasOrdenavelProps): React.ReactElement {
   const [override, setOverride] = React.useState<string[] | null>(null);
   const [salvando, setSalvando] = React.useState(false);
@@ -233,6 +235,7 @@ export function ListaEntregasOrdenavel({
             clima={climaPorPedido?.[e.pedidoId] ?? null}
             rotuloViagem={rotulosViagem?.get(e.entregaId) ?? null}
             enxuto={enxuto}
+            ocultarMotorista={ocultarMotorista}
             // Um PATCH por vez no grupo: um segundo arrasto em cima de um
             // override ainda não confirmado, se o primeiro falhasse, seria
             // desfeito junto sem ninguém ter pedido.
@@ -252,6 +255,7 @@ interface EntregaOrdenavelProps {
   travado: boolean;
   rotuloViagem: string | null;
   enxuto: boolean;
+  ocultarMotorista: boolean;
 }
 
 function EntregaOrdenavel({
@@ -262,6 +266,7 @@ function EntregaOrdenavel({
   travado,
   rotuloViagem,
   enxuto,
+  ocultarMotorista,
 }: EntregaOrdenavelProps): React.ReactElement {
   // Sem motorista não há rota: `ordemRota` é a sequência do dia de UM
   // motorista. O card continua na lista (os outros podem passar por ele), só
@@ -322,6 +327,7 @@ function EntregaOrdenavel({
           clima={clima}
           rotuloViagem={rotuloViagem}
           enxuto={enxuto}
+          ocultarMotorista={ocultarMotorista}
         />
       </div>
     </div>

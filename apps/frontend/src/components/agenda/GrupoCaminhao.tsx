@@ -72,7 +72,10 @@ export function GrupoCaminhao({
     (e) => e.carga === null || !numerosComCaixa.has(e.carga),
   );
 
-  const listaDeCards = (entregas: typeof grupo.entregas) =>
+  const listaDeCards = (
+    entregas: typeof grupo.entregas,
+    ocultarMotorista = false,
+  ) =>
     onReordenar ? (
       <ListaEntregasOrdenavel
         entregas={entregas}
@@ -81,6 +84,7 @@ export function GrupoCaminhao({
         climaPorPedido={climaPorPedido}
         onReordenar={onReordenar}
         enxuto={enxuto}
+        ocultarMotorista={ocultarMotorista}
       />
     ) : (
       entregas.map((e) => (
@@ -91,6 +95,7 @@ export function GrupoCaminhao({
           onAbrir={onAbrir}
           clima={climaPorPedido?.[e.pedidoId] ?? null}
           enxuto={enxuto}
+          ocultarMotorista={ocultarMotorista}
         />
       ))
     );
@@ -146,7 +151,7 @@ export function GrupoCaminhao({
                     compacto={compacto}
                   />
                 ))}
-                {listaDeCards(entregas)}
+                {listaDeCards(entregas, true)}
               </div>
             </div>
           ))}
