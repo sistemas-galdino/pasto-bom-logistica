@@ -6,7 +6,7 @@
 // agrupamento; a regra e a ordenação continuam em @pastobom/shared, testadas.
 
 import React from 'react';
-import { AlertTriangle } from 'lucide-react';
+import { AlertTriangle, User } from 'lucide-react';
 import type {
   AgendaOcupacao,
   GrupoCaminhaoAgenda,
@@ -48,26 +48,118 @@ export function GrupoCaminhao({
   enxuto = false,
 }: GrupoCaminhaoProps): React.ReactElement {
   const semCaminhao = grupo.caminhaoId === null;
-  // Uma etiqueta por viagem, no PRIMEIRO card dela — e só quando ajuda: o
-  // grupo tem mais de uma viagem, ou a viagem tem nome.
-  const rotulosViagem = React.useMemo(() => {
-    const mapa = new Map<string, string>();
-    const numeros = new Set(
-      grupo.entregas.map((e) => e.carga).filter((n) => n !== null),
+
+  // VIAGENS SEPARADAS (Natália, 03/12/2026: "é possível mostrar na agenda as
+  // viagens separadas? E acima ter o motorista, a tonelada e a viagem"). Cada
+  // viagem do caminhão vira uma caixa própria, com o cabeçalho dela e só os
+  // pedidos dela. Só entram as viagens que têm card (ou reserva) aqui.
+  const viagens = React.useMemo(() => {
+    const cargas = grupo.ocupacao?.cargas ?? [];
+    return cargas
+      .map((c) => ({
+        carga: c,
+        entregas: grupo.entregas.filter((e) => e.carga === c.numero),
+        reservas: grupo.reservas.filter((r) => r.viagemNumero === c.numero),
+      }))
+      .filter((v) => v.entregas.length > 0 || v.reservas.length > 0)
+      .sort((a, b) => a.carga.numero - b.carga.numero);
+  }, [grupo]);
+  const numerosComCaixa = new Set(viagens.map((v) => v.carga.numero));
+  const reservasSoltas = grupo.reservas.filter(
+    (r) => r.viagemNumero == null || !numerosComCaixa.has(r.viagemNumero),
+  );
+  const entregasSoltas = grupo.entregas.filter(
+    (e) => e.carga === null || !numerosComCaixa.has(e.carga),
+  );
+
+  const listaDeCards = (entregas: typeof grupo.entregas) =>
+    onReordenar ? (
+      <ListaEntregasOrdenavel
+        entregas={entregas}
+        compacto={compacto}
+        onAbrir={onAbrir}
+        climaPorPedido={climaPorPedido}
+        onReordenar={onReordenar}
+        enxuto={enxuto}
+      />
+    ) : (
+      entregas.map((e) => (
+        <CardEntrega
+          key={e.entregaId}
+          entrega={e}
+          compacto={compacto}
+          onAbrir={onAbrir}
+          clima={climaPorPedido?.[e.pedidoId] ?? null}
+          enxuto={enxuto}
+        />
+      ))
     );
-    const vistas = new Set<number>();
-    for (const e of grupo.entregas) {
-      if (e.carga === null || vistas.has(e.carga)) continue;
-      vistas.add(e.carga);
-      if (numeros.size > 1 || e.viagemNome) {
-        mapa.set(
-          e.entregaId,
-          e.viagemNome ? `${e.carga}ª · ${e.viagemNome}` : rotuloCarga(e.carga),
-        );
-      }
-    }
-    return mapa;
-  }, [grupo.entregas]);
+
+  if (grupo.ocupacao && viagens.length > 0) {
+    const ocupacao = grupo.ocupacao;
+    return (
+      <div>
+        <div
+          className={`flex items-baseline justify-between gap-2 px-1 ${compacto ? 'text-[11px]' : 'text-xs lg:text-[11px]'}`}
+        >
+          <span className="truncate font-semibold text-tinta">
+            {ocupacao.caminhaoNome}
+          </span>
+          <span className="shrink-0 text-pedra">
+            {viagens.length === 1 ? '1 viagem' : `${viagens.length} viagens`}
+          </span>
+        </div>
+
+        {reservasSoltas.length > 0 && (
+          <div className={`mt-1.5 ${compacto ? 'space-y-1.5' : 'space-y-2'}`}>
+            {reservasSoltas.map((r) => (
+              <CardReserva key={r.reservaId} reserva={r} compacto={compacto} />
+            ))}
+          </div>
+        )}
+
+        <div className={`mt-1.5 ${compacto ? 'space-y-2' : 'space-y-3'}`}>
+          {viagens.map(({ carga, entregas, reservas }) => (
+            <div
+              key={carga.numero}
+              className={`rounded-xl border border-linha bg-creme-50/70 ${compacto ? 'p-1.5' : 'p-2.5'}`}
+            >
+              <CabecalhoViagem
+                ocupacao={ocupacao}
+                numero={carga.numero}
+                nome={carga.nome}
+                pesoKg={carga.pesoKg}
+                pesoPendente={carga.pesoPendente}
+                motorista={
+                  entregas.find((e) => e.motoristaNome)?.motoristaNome ?? null
+                }
+                quantidade={entregas.length}
+                compacto={compacto}
+              />
+              <div
+                className={`mt-1.5 ${compacto ? 'space-y-1.5' : 'space-y-2'}`}
+              >
+                {reservas.map((r) => (
+                  <CardReserva
+                    key={r.reservaId}
+                    reserva={r}
+                    compacto={compacto}
+                  />
+                ))}
+                {listaDeCards(entregas)}
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {entregasSoltas.length > 0 && (
+          <div className={`mt-1.5 ${compacto ? 'space-y-1.5' : 'space-y-2'}`}>
+            {listaDeCards(entregasSoltas)}
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div>
@@ -121,7 +213,6 @@ export function GrupoCaminhao({
             onAbrir={onAbrir}
             climaPorPedido={climaPorPedido}
             onReordenar={onReordenar}
-            rotulosViagem={rotulosViagem}
             enxuto={enxuto}
           />
         ) : (
@@ -132,7 +223,6 @@ export function GrupoCaminhao({
               compacto={compacto}
               onAbrir={onAbrir}
               clima={climaPorPedido?.[e.pedidoId] ?? null}
-              rotuloViagem={rotulosViagem.get(e.entregaId) ?? null}
               enxuto={enxuto}
             />
           ))
@@ -262,6 +352,84 @@ export function BarraOcupacao({
             : `${ocupacao.entregas} entregas`}
         </p>
       )}
+    </div>
+  );
+}
+
+/**
+ * Cabeçalho de UMA viagem do caminhão (03/12/2026): número e nome da viagem,
+ * a tonelada com a barra, e o motorista com a quantidade de pedidos.
+ */
+function CabecalhoViagem({
+  ocupacao,
+  numero,
+  nome,
+  pesoKg,
+  pesoPendente,
+  motorista,
+  quantidade,
+  compacto,
+}: {
+  ocupacao: AgendaOcupacao;
+  numero: number;
+  nome: string | null;
+  pesoKg: number;
+  pesoPendente: boolean;
+  motorista: string | null;
+  quantidade: number;
+  compacto: boolean;
+}): React.ReactElement {
+  const cap = avaliarCapacidade({
+    capacidadeKg: ocupacao.capacidadeKg,
+    usadoKg: pesoKg,
+  });
+  const pct = Math.min(100, cap.percentual ?? 0);
+  const txt = compacto ? 'text-[11px]' : 'text-xs lg:text-[11px]';
+  return (
+    <div>
+      <div className={`flex items-baseline justify-between gap-2 ${txt}`}>
+        <span className="min-w-0 truncate font-bold uppercase tracking-wide text-mata-escuro">
+          {numero}ª viagem{nome ? ` · ${nome}` : ''}
+        </span>
+        <span
+          className={`shrink-0 font-semibold ${
+            cap.nivel === 'excedido'
+              ? 'text-terra-escuro'
+              : cap.nivel === 'cheio'
+                ? 'text-trigo-escuro'
+                : 'text-tinta-suave'
+          }`}
+          title={
+            pesoPendente
+              ? 'Algum pedido desta viagem está sem peso cadastrado.'
+              : undefined
+          }
+        >
+          {emToneladas(pesoKg)} / {emToneladas(ocupacao.capacidadeKg)} t
+        </span>
+      </div>
+      <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-creme-100">
+        <div
+          className={`h-full rounded-full ${
+            cap.nivel === 'excedido'
+              ? 'bg-terra'
+              : cap.nivel === 'cheio'
+                ? 'bg-trigo'
+                : 'bg-folha'
+          }`}
+          style={{ width: `${pct}%` }}
+        />
+      </div>
+      <p
+        className={`mt-1 flex items-center gap-1 truncate text-tinta-suave ${compacto ? 'text-[10px]' : 'text-[11px]'}`}
+      >
+        <User className="h-3 w-3 shrink-0 text-pedra" aria-hidden="true" />
+        <span className="truncate">{motorista || 'Sem motorista'}</span>
+        <span className="shrink-0">
+          · {quantidade === 1 ? '1 pedido' : `${quantidade} pedidos`}
+          {pesoPendente ? ' · peso pendente' : ''}
+        </span>
+      </p>
     </div>
   );
 }
